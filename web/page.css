@@ -1,0 +1,49 @@
+/* 都写在自己的范围里，放进 @layer，站点自己的样式总是优先。站点没给的变量用后面的默认值 */
+@layer plugin {
+[data-plugin="downloads"] { --edge: var(--line, color-mix(in srgb, currentColor 22%, transparent)); --quiet: var(--soft, color-mix(in srgb, currentColor 72%, transparent)); max-width: 860px }
+[data-plugin="downloads"] :is(h2, h3) { margin: 0 0 12px; line-height: 1.3 }
+[data-plugin="downloads"] h3 { margin-top: 28px; font-size: 1.05em }
+[data-plugin="downloads"] p { margin: 0 0 12px }
+[data-plugin="downloads"] small { display: block; font-size: .875em; color: var(--quiet); overflow-wrap: anywhere }
+[data-plugin="downloads"] :is(button, input, select, textarea) { font: inherit; box-sizing: border-box; min-height: 44px; padding: 0 14px; color: inherit; background: var(--tile, transparent); border: 1px solid var(--edge); border-radius: var(--round, 6px) }
+[data-plugin="downloads"] button { cursor: pointer; white-space: nowrap }
+[data-plugin="downloads"] button:hover:enabled { border-color: currentColor }
+[data-plugin="downloads"] :is(button.main, button[aria-pressed="true"]) { background: var(--sun, #b93520); color: var(--on-sun, #fff); border-color: transparent; font-weight: 600 }
+[data-plugin="downloads"] button:disabled { opacity: .5; cursor: not-allowed }
+[data-plugin="downloads"] :is(input, select, textarea) { width: 100%; min-width: 0 }
+[data-plugin="downloads"] label { display: block; margin: 0 0 12px }
+[data-plugin="downloads"] label > span { display: block; margin-bottom: 4px; font-size: .875em; color: var(--quiet) }
+[data-plugin="downloads"] nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px }
+[data-plugin="downloads"] ul { list-style: none; margin: 0; padding: 0 }
+[data-plugin="downloads"] li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--edge) }
+[data-plugin="downloads"] .what { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere }
+[data-plugin="downloads"] .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+[data-plugin="downloads"] .acts:empty { display: none }
+[data-plugin="downloads"] .ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px }
+[data-plugin="downloads"] :is(.wrong, .bad) { color: var(--bad, light-dark(#a3201a, #ff9b8f)) }
+[data-plugin="downloads"] .good { color: var(--good, light-dark(#1d6b3a, #8fd6a5)) }
+[data-plugin="downloads"] .none { color: var(--quiet) }
+[data-plugin="downloads"] :is(.wrong, .said):empty { margin: 0 }
+[data-plugin="downloads"] h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
+[data-plugin="downloads"] .version { margin-left: 10px; font-variant-numeric: tabular-nums }
+[data-plugin="downloads"] a { color: var(--link, inherit) }
+[data-plugin="downloads"] summary { min-height: 44px; display: flex; align-items: center; cursor: pointer }
+[data-plugin="downloads"] summary::before { content: "▸"; margin-right: 6px }
+[data-plugin="downloads"] details[open] > summary::before { content: "▾" }
+[data-plugin="downloads"] li > details { flex: 1 1 100%; min-width: 0 }
+[data-plugin="downloads"] :is(details, .box) li { padding: 8px 0 }
+[data-plugin="downloads"] .files { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; margin: 4px 0 0; font-size: .875em; font-variant-numeric: tabular-nums }
+[data-plugin="downloads"] .files > :nth-child(3n + 1) { overflow-wrap: anywhere }
+[data-plugin="downloads"] .files > :not(:nth-child(3n + 1)) { text-align: right; color: var(--quiet) }
+[data-plugin="downloads"] .box { margin: 16px 0; padding: 16px; border: 1px solid var(--edge); border-radius: var(--round, 6px) }
+[data-plugin="downloads"] li > .box { flex: 1 1 100%; box-sizing: border-box }
+[data-plugin="downloads"] input[type="file"] { padding: 9px 14px }
+[data-plugin="downloads"] h3 button { font-size: 1rem; font-weight: 400 }
+[data-plugin="downloads"] .box h3 { margin-top: 0 }
+[data-plugin="downloads"] .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 16px }
+[data-plugin="downloads"] .tick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 16px 0 0 }
+[data-plugin="downloads"] .tick input { width: 20px; min-height: 20px; height: 20px; margin: 0 }
+[data-plugin="downloads"] .tick > span { margin: 0; font-size: 1em; color: inherit }
+[data-plugin="downloads"] code { display: block; padding: 10px 12px; margin: 0 0 12px; font-family: var(--mono, monospace); overflow-wrap: anywhere; background: color-mix(in srgb, currentColor 8%, transparent); border-radius: var(--round, 6px); user-select: all }
+[data-plugin="downloads"] textarea { min-height: 88px; padding: 10px 14px; font-family: var(--mono, monospace); font-size: .875em }
+}

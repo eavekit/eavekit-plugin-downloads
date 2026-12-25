@@ -1,1 +1,151 @@
+<img src="docs/banner.svg" width="100%" alt="软件下载：安装包放在自己的网站上，下得快，换得稳">
+
 # 软件下载
+
+软件的安装包和更新清单放在自己的网站上，国内下得快。项目发版时推过来，核对过签名才公开。
+
+## 做什么
+
+- 项目发版后把安装包推过来，签名和校验值都对才公开，断了接着传
+- 每个项目、每个渠道看得到对外的是哪一版、占多少、下了多少次
+- 退回上一版点一下就行，退回以后不会又被旧的顶上来
+- 推不了的时候，在页面上手动换；也能让服务器自己从 GitHub 或镜像拉
+- 换来源、换公钥、发凭据、换版都要先验明正身，光改得了数据库也换不了来源
+- 网站忙的时候，软件自己改从 GitHub 下，不用管
+
+不做的：下载不经过后台，由网页服务直接发，限速和人数也归它管。不替软件签名，不收私钥。
+
+## 安装和开关
+
+```bash
+pip install vendor/*.whl
+```
+
+```python
+kit = Kit(Site(), [Downloads()])
+```
+
+1. 站点的 `data_dir("downloads")` 指到网页服务读得到的地方。里面的 `dl/` 对外，`off/` 是关着的渠道，`tmp/` 是没传完的，后两个不要对外。
+2. 网页服务把 `/dl/` 指到 `dl/`，超过人数回 429。清单（`.json`、`.txt`）不要缓存，也不要算进人数。
+3. 站点给大请求留 3 MB 以上：`kit.large_bodies` 里的两个地址一段最多 2 MB。
+4. 填上 `downloads_url`，页面上才有链接。
+5. 在“软件下载”页加一个渠道，发一把凭据，照下面接上项目。
+
+需要协议 0.1，数据库用 SQLite 或 PostgreSQL 都行，不用参数。开几个进程都行，要看得到同一个 `data_dir`。
+
+不要它：从清单里去掉，重启。已经公开的文件还在，网页服务照样发。
+
+页面用现成的：`import downloads from 'eavekit-downloads-web/page.js'`，把 `downloads(host)` 放进 `createKit` 的 `plugins`。
+
+### 项目怎么接
+
+把 [tools/sign.py](tools/sign.py) 和 [tools/push.py](tools/push.py) 抄进项目。它们只用 Python 自带的库和 openssl，在 GitHub Actions 和自己的电脑上都能跑。发版时先签名，再推：
+
+```bash
+SIGNING_KEY="$(cat key.pem)" python3 sign.py --channel release --version 1.2.0 dist/
+DOWNLOADS_TOKEN=dl_... python3 push.py --to https://admin.example.com/v1 --channel release dist/
+```
+
+`version.signed.json` 是 `{"schema": 1, "payload": 清单原文的 base64, "signature": 签名的 base64}`。签名用 ECDSA P-256 和 SHA-256，是 r、s 各 32 字节接在一起，和浏览器的 WebCrypto 一样。清单里要有：
+
+```json
+{"channel": "release", "version": "1.2.0", "files": {"android": {"name": "app-1.2.0.apk", "size": 1048576, "sha256": "…"}}}
+```
+
+别的键随便加，原样发出去。误推了一个很大的版本号，先退回，再点“不跳过了”。文件名里要带版本号，同一个名字不能换内容。版本号按数字比大小，只往新的换。
+
+没有签名的小文件，例如配置和预设，加渠道时不填公钥，只收推送，只收 `.json` 和 `.txt`，一个最多 4 MB，软件要把它当成不可信的内容读：
+
+```bash
+python3 push.py --to https://admin.example.com/v1 --channel presets folder/ --files snapshot/presets-0.3.0.json
+```
+
+软件从 `下载目录/项目/渠道/version.signed.json` 看有没有新版，自己验签名、核对校验值。连不上、404 或 429 就改从 GitHub 下。
+
+## 依赖
+
+- 必须有的：`storage`，放安装包；`step_up`，换来源、换版之前重新验证。
+- 有就用的：`vault`，给来源和公钥盖印记，数据库被改了马上停下来并告诉站长，建议装上安全防护插件；`people`，来源改了、发了凭据时给能管的人发通知。
+- 给别人用的：`downloads.publish`，给网盘这样的插件把挑好的文件交过来。`offer(db, 渠道编号, version.signed.json 的内容)` 返回 `{id, version, files}`，`put(db, id, sha256, 从哪开始, 内容)` 返回收了多少。只能交，换上要站长自己点。
+- 往 `monitor.checks` 放了：签名不对、内容对不上、来源被改过、少了文件，马上报；拉不下来，过一天才报；访问日志读不到。
+- 会连的外部服务：只有选了拉取的渠道，会连 `github.com`、`raw.githubusercontent.com` 和 `downloads_mirrors` 里的镜像，连不上就停在现在这一版。镜像给的东西也要过签名，改不了内容。
+- 被仓库外面直接用到的：`tools/sign.py`、`tools/push.py`。
+
+## 设置
+
+| 键 | 名字 | 默认 | 说明 |
+|---|---|---|---|
+| `downloads_url` | 下载目录的网址 | 空 | 例如 `https://www.example.com/dl`，页面上的链接用它，数下载次数也按它的路径 |
+| `downloads_keep` | 每个渠道留几版 | 2 | 2 到 10，多出来的旧版自动删 |
+| `downloads_space` | 一共最多占多少 | 2048 | 单位 MB，100 到 102400，到了就不收新的。磁盘剩不到 1 GB 时也不收 |
+| `downloads_mirrors` | 拉取用的镜像 | 空 | 几个用逗号隔开，写在 GitHub 地址前面的那种。先走镜像，最后直接连。改它要重新验证 |
+| `downloads_log` | 访问日志 | 空 | nginx 的 `combined` 写法，后面多几栏也行。空着就不数下载次数 |
+
+## 权限
+
+| 键 | 能做什么 | 建议给谁 |
+|---|---|---|
+| `downloads:read` | 看对外的是哪一版、下了多少次 | 管理员 |
+| `downloads:manage` | 加项目、换版、开关渠道、发凭据 | 站长 |
+
+## 接口
+
+| 接口 | 谁能调 | 做什么 |
+|---|---|---|
+| `GET /downloads` | `downloads:read` | 每个渠道对外的是哪一版、留着哪些、下了多少次，有哪些凭据 |
+| `POST /downloads/channels` | `downloads:manage`，要重新验证 | 加一个渠道，已经有的就换来源和公钥 |
+| `POST /downloads/channels/{id}/switch` | `downloads:manage` | `open` 是对外开着还是关着 |
+| `POST /downloads/channels/{id}/forget` | `downloads:manage` | 退回时跳过的那个版本不算了，以后比现在新的就换 |
+| `POST /downloads/channels/{id}/remove` | `downloads:manage`，要重新验证 | 删掉渠道和安装包 |
+| `POST /downloads/channels/{id}/offer` | `downloads:manage`，要重新验证 | 手动换一版，先交清单，返回要传哪些 |
+| `POST /downloads/parts` | `downloads:manage` | 手动传一段，内容是 base64 |
+| `POST /downloads/versions/{id}/use` | `downloads:manage`，要重新验证 | 对外换成这一版，也用来退回 |
+| `POST /downloads/fetch` | `downloads:manage` | 马上去看有没有新的 |
+| `POST /downloads/tokens` | `downloads:manage`，要重新验证 | 发一把推送凭据，全文只返回这一次 |
+| `POST /downloads/tokens/{id}/remove` | `downloads:manage` | 作废一把凭据 |
+| `POST /downloads/push` | 推送凭据 | 推一版，先交清单，返回要传哪些。已经有了、比现在旧的，`id` 是 0 |
+| `POST /downloads/push/part` | 推送凭据 | 传一段，请求体就是文件内容，最多 2 MB |
+| `POST /downloads/push/have` | 推送凭据 | 问一个文件收了多少，断了从那里接着传 |
+| `POST /downloads/push/{id}/done` | 推送凭据 | 都到了，核对后公开 |
+
+凭据放在请求头 `Authorization: Bearer` 里。一把只管一个项目里写明的那几个渠道，只能推，不能看、不能退回、不能换来源。有签名的渠道，凭据漏了也发不出假的安装包。没有签名的渠道没有这层保护，只是放不了安装包，漏了马上作废。
+
+## 数据表
+
+| 表 | 存什么 | 有没有个人信息 |
+|---|---|---|
+| `downloads_channel` | 每个渠道的来源、公钥和印记，对外的是哪一版 | 没有 |
+| `downloads_version` | 留着的每一版的清单和文件名单 | 没有 |
+| `downloads_token` | 推送凭据的哈希和末四位，管哪些渠道 | 没有 |
+| `downloads_count` | 每天每个文件发了多少字节、几次因为太忙没让下，留两年 | 没有，不记是谁下的 |
+| `downloads_mark` | 访问日志读到哪了 | 没有 |
+
+下载次数是发出去的字节除以文件大小。分几段下、下到一半断了都算得对，所以是“相当于下完了几次”。
+
+## 停用和移除
+
+去掉插件后，表和文件都在，网页服务照样发已经公开的那一版。重新装上接着用。备份只有表，安装包不在里面：换服务器以后，每个渠道再推一次。
+
+不再要了，先在页面上删掉每个渠道，再删这五张表和 `data_dir("downloads")`。
+
+## 升级记录
+
+### 0.1.0
+
+第一版，没有升级步骤。
+
+## 动手改
+
+```bash
+pip install vendor/*.whl
+pip install --find-links vendor -e '.[dev]'
+pytest && (cd web && node --test)
+```
+
+换成 PostgreSQL 再测一遍。它会清空那个库的 `public`，只能指向空库：
+
+```bash
+EAVEKIT_TEST_DB=postgresql+psycopg://用户:密码@127.0.0.1/空库 pytest
+```
+
+[怎么测](https://github.com/eavekit/eavekit/blob/main/docs/test-a-plugin.md) · [怎么发版](https://github.com/eavekit/eavekit/blob/main/docs/release.md)
