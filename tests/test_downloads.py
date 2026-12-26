@@ -622,7 +622,8 @@ def test_who(world):
     ways = [("/channels", source, True), ("/fetch", None, False), (f"/channels/{c['id']}/forget", None, False), (f"/channels/{c['id']}/switch", {"open": True}, False),
             (f"/channels/{c['id']}/offer", {"signed": "{}"}, True),
             ("/tokens", {"project": "app", "names": ["release"]}, True), ("/tokens/99/remove", None, False),
-            ("/parts", {"id": 1, "sha256": "0" * 64, "at": 0, "data": ""}, False), (f"/versions/{c['current']}/use", None, True), (f"/channels/{c['id']}/remove", None, True)]
+            ("/parts", {"id": 1, "sha256": "0" * 64, "at": 0, "data": ""}, False), (f"/versions/{c['current']}/use", None, True), ("/keep", {"versions": 2, "gone": [1]}, True),
+            ("/versions/99/remove", None, True),  (f"/channels/{c['id']}/remove", None, True)]
     assert world.lab.client().get("/downloads").status_code == 401 and world.lab.client("").get("/downloads").status_code == 403
     world.site.verified = False
     for path, body, careful in ways:
@@ -634,6 +635,6 @@ def test_who(world):
 
 def test_works_without_optional_things(tmp_path):
     site = testing.Site(tmp_path, ("storage", "step_up"))
-    site.stored = {"downloads_url": "", "downloads_clean": True, "downloads_keep": 2, "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
+    site.stored = {"downloads_url": "", "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
     with testing.lab(tmp_path, Downloads(), site=site) as lab:
         assert lab.client("downloads:read").get("/downloads").json()["channels"] == []

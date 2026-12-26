@@ -21,6 +21,13 @@ test('按项目分开，关着的没有链接', async () => {
   assert.equal(d.link(d.projects()[0][1][0], 'snapshot/x y.json'), 'https://x.cn/dl/a/release/snapshot/x%20y.json')
   assert.equal(d.link(d.projects()[0][1][1]), '')
 })
+test('改成留几版会删哪些：对外的不删，单独定过的项目不跟总的', () => {
+  const c = (project, current, ...ids) => ({ project, name: 'release', current, versions: ids.map(id => ({ id, version: `v${id}`, ready: true })) })
+  const d = createDownloads({ api: {} })
+  d.s.box = { keep: { '': 0, b: 2 }, channels: [c('a', 1, 4, 3, 2, 1), c('b', 8, 8, 7)] }
+  const gone = (...x) => d.extra(...x).map(({ v }) => v.id)
+  assert.deepEqual([gone('', 0), gone('', 2), gone('', 3), gone('a', 2), gone('b', null), d.kept('a'), d.kept('b')], [[], [3, 2], [2], [3, 2], [], { versions: 0, own: false }, { versions: 2, own: true }])
+})
 test('手动换：接着传没传完的，每段都对，最后才换上', async () => {
   const body = new Uint8Array(2.5 * 2 ** 20).map((_, i) => i * 7), got = new Uint8Array(body), asked = []
   got.fill(0, 100)

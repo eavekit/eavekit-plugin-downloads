@@ -52,5 +52,10 @@
 [data-plugin="downloads"] .tried > div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 0 12px; margin-top: 6px; font-size: .875em }
 [data-plugin="downloads"] .tried code { padding: 0; margin: 0; background: none; font-size: 1em }
 [data-plugin="downloads"] .tried small { grid-column: 2; font-size: 1em }
+[data-plugin="downloads"] .keep > .acts { margin: 0 0 12px }
+[data-plugin="downloads"] .keep > .acts:last-child { margin: 0 }
+[data-plugin="downloads"] .count input { width: 5em; text-align: center; font-variant-numeric: tabular-nums }
+[data-plugin="downloads"] .count button { width: 44px; padding: 0 }
+[data-plugin="downloads"] .gone { margin: 0 0 12px; max-height: 40vh; overflow: auto }
 [data-plugin="downloads"] fieldset { margin: 0 0 16px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--edge) }
 }

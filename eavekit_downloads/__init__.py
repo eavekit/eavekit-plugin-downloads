@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from eavekit import Permission, Plugin, Refuse, Setting, Task, public
 from fastapi import APIRouter, Body, Header, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import service, store
 from .hub import Hub
@@ -31,6 +31,20 @@ class Source(Strict):
 
 class Switch(Strict):
     open: bool
+
+
+class Keep(Strict):
+    """project 空着是总的。versions 是每个渠道留几版：0 是全部留着，空着是照总的，只有单个项目能空着。"""
+
+    project: str = Field("", pattern=r"^([a-z0-9][a-z0-9-]{0,39})?$")
+    versions: int | None = Field(ge=0, le=100)
+    gone: list[int] = Field([], max_length=10000)
+
+    @model_validator(mode="after")
+    def fits(self):
+        if self.versions == 1 or self.versions is None and not self.project:
+            raise ValueError("最少留 2 版")
+        return self
 
 
 class Offer(Strict):
@@ -123,7 +137,7 @@ class Downloads(Plugin):
     title = "软件下载"
     tags = ("网站", "文件")
     protocol = "0.1"
-    version = "0.2.0"
+    version = "0.3.0"
     project = "eavekit/eavekit-plugin-downloads"
     needs = ("storage", "step_up")
     uses = ("vault",)
@@ -135,8 +149,6 @@ class Downloads(Plugin):
     )
     settings = (
         Setting("downloads_url", "下载目录的网址", "", "例如 https://www.example.com/dl，页面上的链接用它"),
-        Setting("downloads_clean", "自动清理旧版本", False, "关着就全部留下。打开以后，每个渠道只留下面这么多版，对外的那一版不会清"),
-        Setting("downloads_keep", "清理时每个渠道留几版", 10, "打开自动清理才管用", unit="版", least=2, most=100),
         Setting("downloads_space", "一共最多占多少", 2048, "到了就不收新的，不会去删旧的", unit="MB", least=100, most=102400),
         Setting("downloads_mirrors", "拉取用的镜像", "", "几个用逗号隔开，写在 GitHub 地址前面的那种，例如 https://mirror.example/ 。空着就只连 GitHub", many=True, careful=True),
         Setting("downloads_log", "访问日志", "", "网站的访问日志，nginx 的 combined 写法。空着就不数下载次数"),
@@ -224,10 +236,23 @@ class Downloads(Plugin):
                      "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             return HTMLResponse(it.lines.here(db, nonce), headers={"Content-Security-Policy": rules, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
-        @api.post("/tidy")
-        def tidy(me=manage(), db=host.db()):
-            """照设置马上清一遍旧版本，没开自动清理就什么都不删"""
-            it.tidy(db)
+        @api.post("/keep")
+        def keep(body: Keep, request: Request, me=manage(), db=host.db()):
+            """定旧版本留几版，马上清掉多出来的。gone 是页面上列出来要删的，实际要删的比它多就不改"""
+            if body.gone:
+                host.step_up(db, request, me, "删旧的安装包")
+            with it.shelf.locked():
+                host.audit(db, me, "downloads.keep", body.project, "" if body.versions is None else str(body.versions))
+                it.set_keep(db, body.project, body.versions, body.gone)
+            return it.look(db)
+
+        @api.post("/versions/{id}/remove")
+        def drop(id: int, request: Request, me=manage(), db=host.db()):
+            """删掉留着的一版，对外的那一版删不了"""
+            host.step_up(db, request, me, "删旧的安装包")
+            project, name, version = it.drop(db, id)
+            host.audit(db, me, "downloads.drop", f"{project}/{name}", version)
+            db.commit()
             return it.look(db)
 
         @api.post("/fetch")

@@ -39,12 +39,14 @@ export const createPage = host => {
     ])
   ])
 
-  const versions = (k, c) => h('details', [h('summary', `留着 ${c.versions.length} 版`), h('ul', c.versions.map(v => h('li', { key: v.id }, [
+  const versions = (k, c) => h('details', [h('summary', `留着 ${c.versions.length} 版，共 ${size(c.versions.reduce((n, v) => n + v.size, 0))}`), h('ul', c.versions.map(v => h('li', { key: v.id }, [
     h('div', { class: 'what' }, [
       h('b', v.version), h('small', [v.id === c.current ? '对外的是这一版' : v.ready ? '' : '没传完', `${stamp(v.at)} ${BY[v.by]}`, size(v.size)].filter(Boolean).join('，')),
       h('div', { class: 'files' }, v.files.flatMap(f => [v.ready && d.link(c, f.name) ? h('a', { href: d.link(c, f.name) }, f.name) : h('span', f.name), h('span', size(f.size)), h('span', s.box.counting ? `${f.times} 次` : '')]))
     ]),
-    can() && v.ready && c.open && v.id !== c.current && h('div', { class: 'acts' }, k.sure(`use${v.id}`, '换成这一版', `对外换成 ${v.version}`, '换', async () => { await d.use(v.id); k.say(`${c.name} 换成 ${v.version} 了`) }))
+    can() && v.id !== c.current && h('div', { class: 'acts' }, [
+      v.ready && c.open && k.sure(`use${v.id}`, '换成这一版', `对外换成 ${v.version}`, '换', async () => { await d.use(v.id); k.say(`${c.name} 换成 ${v.version} 了`) }),
+      k.sure(`drop${v.id}`, '删掉', `删掉 ${v.version}，找不回来`, '删掉', async () => { await d.drop(v.id); k.say(`删掉了 ${c.name} 的 ${v.version}`) }, { 'aria-label': `删掉 ${c.project} 的 ${c.name} ${v.version}` })])
   ])))])
 
   const row = (k, c) => {
@@ -94,34 +96,45 @@ export const createPage = host => {
       [k.sure(`tok${t.id}`, '作废', '作废后马上不能推', '作废', async () => { await d.takeBack(t.id); k.say('作废了') })]))) : !k.s.give && k.none('还没有发过')
   ]
 
-  // 自动清理：打开以前先说清楚会删哪几版
-  const cleaning = k => {
-    const { clean, keep } = s.box, f = k.s.clean
-    if (!f) return h('p', [clean ? `自动清理旧版本，每个渠道留 ${keep} 版 ` : '旧版本全部留着 ', can() && host.saveSetting && k.button(clean ? '改' : '自动清理旧版本', () => { k.s.clean = { on: true, keep } })])
-    const gone = f.on && f.keep >= 2 ? d.extra(f.keep) : []
-    return h('form', { class: 'box', onSubmit: e => { e.preventDefault(); k.run(async () => { await host.saveSetting('downloads_keep', f.keep); await host.saveSetting('downloads_clean', f.on); await d.tidy(); k.s.clean = null; k.say(f.on ? '以后只留这么多版' : '以后全部留着') }) } }, [
-      h('label', { class: 'tick' }, [h('input', { type: 'checkbox', checked: f.on, onChange: e => { f.on = e.target.checked } }), h('span', '自动清理旧版本')]),
-      k.field('每个渠道留几版，对外的那一版也算在里面', { type: 'number', min: 2, max: 100, required: true, disabled: !f.on, value: f.keep, onInput: e => { f.keep = Number(e.target.value) } }),
-      f.on && (gone.length ? h('div', [h('p', { class: 'bad' }, `存了就删掉这 ${gone.length} 版，找不回来：`), h('ul', gone.map(({ c, v }) => h('li', { key: v.id }, `${c.project} 的 ${c.name} ${v.version}，${size(v.size)}`)))]) : h('p', '现在没有要删的')),
-      h('div', { class: 'acts' }, [h('button', { class: 'main', disabled: k.s.busy }, gone.length ? `存，删掉 ${gone.length} 版` : '存'), k.button('取消', () => { k.s.clean = null })])
+  // 旧版本留几版。总的一直摆着，单个项目的点开才有。会删的先列出来，按了才删
+  const keeper = (k, project, close) => {
+    const now = d.kept(project), was = project && !now.own ? null : now.versions
+    const f = k.s.keep[project] || { versions: was, n: now.versions || 10 }, set = more => { k.s.keep[project] = { ...f, ...more } }
+    const pick = (text, versions) => h('button', { type: 'button', disabled: k.s.busy, 'aria-pressed': versions === f.versions || !!versions && !!f.versions, onClick: () => set({ versions }) }, text)
+    const count = n => set({ n, versions: n }), fine = !f.versions || Number.isInteger(f.n) && f.n >= 2 && f.n <= 100
+    const gone = fine ? d.extra(project, f.versions) : [], dirty = f.versions !== was
+    const done = () => { delete k.s.keep[project]; close?.() }
+    return h('form', { class: 'box keep', onSubmit: e => { e.preventDefault(); if (fine) k.run(async () => { await d.keep(project, f.versions, gone); done(); k.say(gone.length ? `存好了，删掉了 ${gone.length} 版` : '存好了') }) } }, [
+      h('h3', project ? `${project} 的旧版本留几版` : '旧版本留几版'),
+      h('div', { class: 'acts' }, [project && pick('跟总的一样', null), pick('全部留着', 0), pick('只留最新几版', f.n || 10)]),
+      !!f.versions && h('div', { class: 'acts count' }, [
+        h('button', { type: 'button', 'aria-label': '少留一版', disabled: k.s.busy || !(f.n > 2), onClick: () => count(f.n - 1) }, '−'),
+        h('input', { type: 'number', inputmode: 'numeric', min: 2, max: 100, required: true, 'aria-label': '留几版', value: f.n || '', onInput: e => { const n = Number(e.target.value); set({ n, versions: n || -1 }) } }),
+        h('button', { type: 'button', 'aria-label': '多留一版', disabled: k.s.busy || !(f.n < 100), onClick: () => count((f.n || 1) + 1) }, '＋'),
+        h('span', '版')]),
+      !!f.versions && h('p', h('small', fine ? '每个渠道各算各的，对外的那一版也算在里面。以后来了新版，最旧的自动删掉' : '填 2 到 100')),
+      !project && Object.keys(s.box.keep).length > 1 && h('p', h('small', `${Object.keys(s.box.keep).filter(Boolean).join('、')} 单独定过，不跟着这里变`)),
+      dirty && fine && (gone.length ? h('div', [h('p', { class: 'bad' }, `存了就删掉这 ${gone.length} 版，共 ${size(gone.reduce((n, x) => n + x.v.size, 0))}，找不回来：`), h('ul', { class: 'gone' }, gone.map(({ c, v }) => h('li', { key: v.id }, `${c.project} 的 ${c.name} ${v.version}，${size(v.size)}`)))]) : h('p', '现在没有要删的')),
+      (dirty || close) && h('div', { class: 'acts' }, [dirty && h('button', { class: 'main', disabled: k.s.busy || !fine }, gone.length ? `存，删掉 ${gone.length} 版` : '存'), k.button('取消', done)])
     ])
   }
+  const said = project => { const { versions, own } = d.kept(project); return own ? versions ? `留 ${versions} 版` : '全部留着' : '留几版' }
 
   return page('downloads', '软件下载', {
-    state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'packs', clean: null, ...LINES }, load: () => d.load(), fresh: true, every: 20000,
+    state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'packs', keep: {}, keeping: '', ...LINES }, load: () => d.load(), fresh: true, every: 20000,
     view: k => {
       const projects = d.projects(), tabs = k.tabs(k.s.tab, [['packs', '安装包'], ['lines', '线路']], to => { k.s.tab = to })
       if (k.s.tab === 'lines') return [tabs, ...lines(k, d, can())]
       return [
         tabs,
-        h('p', [`占了 ${size(s.box.used)}，还能放 ${size(s.box.left)}`, h('br'), h('small', '放不下时不收新版，不会去删旧的')]),
-        cleaning(k),
+        h('p', [`占了 ${size(s.box.used)}，还能放 ${size(s.box.left)}`, h('br'), h('small', '放不下时不收新版')]),
+        can() && keeper(k, ''),
         can() && !k.s.form && h('div', { class: 'acts' }, [
           k.button('加一个渠道', () => { Object.assign(k.s, { form: { ...EMPTY }, hand: 0 }) }),
           projects.length > 0 && k.act('看有没有新版', async () => { await d.fetch(); k.say('去看了，有新的会自己换上') })
         ]),
         k.s.form && source(k),
-        projects.length ? projects.map(([name, channels]) => h('section', { key: name }, [h('h3', name), h('ul', channels.map(c => row(k, c)))])) : !k.s.form && k.none('还没有软件'),
+        projects.length ? projects.map(([name, channels]) => h('section', { key: name }, [h('h3', [name, can() && k.button(said(name), () => { k.s.keeping = k.s.keeping === name ? '' : name; delete k.s.keep[name] }, { 'aria-label': `${name} 的旧版本${said(name)}`, 'aria-expanded': k.s.keeping === name })]), k.s.keeping === name && can() && keeper(k, name, () => { k.s.keeping = '' }), h('ul', channels.map(c => row(k, c)))])) : !k.s.form && k.none('还没有软件'),
         can() && projects.length > 0 && tokens(k, projects)
       ]
     }

@@ -12,7 +12,7 @@
 - 推不了的时候，在页面上手动换；也能让服务器自己从 GitHub 或镜像拉
 - 换来源、换公钥、发凭据、换版都要先验明正身，光改得了数据库也换不了来源
 - 给软件一份线路清单：GitHub、npm、PyPI 这些来源各有哪些镜像，在页面上增删改、测快慢，改了马上生效
-- 旧版本默认全部留着，要清理就打开开关，打开前列出会删哪几版
+- 旧版本默认全部留着。想只留几版，在页面最上面改，单个项目也能单独定，会删哪几版先列出来
 - 网站忙的时候，软件自己改从 GitHub 下，不用管
 
 不做的：下载不经过后台，由网页服务直接发，限速和人数也归它管。不替软件签名，不收私钥。
@@ -101,11 +101,11 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 | 键 | 名字 | 默认 | 说明 |
 |---|---|---|---|
 | `downloads_url` | 下载目录的网址 | 空 | 例如 `https://www.example.com/dl`，页面上的链接用它，数下载次数也按它的路径 |
-| `downloads_clean` | 自动清理旧版本 | 关 | 关着就全部留下。打开以后每个渠道只留最新的几版，对外的那一版不会清 |
-| `downloads_keep` | 清理时每个渠道留几版 | 10 | 2 到 100，打开自动清理才管用 |
 | `downloads_space` | 一共最多占多少 | 2048 | 单位 MB，100 到 102400，到了就不收新的，不会去删旧的，快满时告警。磁盘剩不到 1 GB 时也不收 |
 | `downloads_mirrors` | 拉取用的镜像 | 空 | 服务器自己拉的时候用，和线路清单不相干。几个用逗号隔开，写在 GitHub 地址前面的那种。先走镜像，最后直接连。改它要重新验证 |
 | `downloads_log` | 访问日志 | 空 | nginx 的 `combined` 写法，后面多几栏也行。空着就不数下载次数 |
+
+旧版本留几版不在设置里，在“下载”页最上面改，单个项目也能单独定。没定过就全部留着。
 
 ## 权限
 
@@ -130,7 +130,8 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 | `POST /downloads/lines` | `downloads:manage`，要重新验证 | 换线路清单，要带上改之前看到的 `version` |
 | `POST /downloads/lines/test` | `downloads:manage` | 从服务器试一条线路，只连外面的 https，内网的不连 |
 | `GET /downloads/lines/here` | `downloads:manage` | 一张网页，用浏览器自己的网络测全部线路 |
-| `POST /downloads/tidy` | `downloads:manage` | 照设置马上清一遍旧版本 |
+| `POST /downloads/keep` | `downloads:manage`，要删东西时要重新验证 | 定旧版本留几版，马上清掉多出来的。`project` 空着是总的；`versions` 是每个渠道留几版，0 全部留着，空着照总的；`gone` 是给站长看过、会删的那几版的编号，实际要删的比它多就回 409，什么都不改 |
+| `POST /downloads/versions/{id}/remove` | `downloads:manage`，要重新验证 | 删掉留着的一版，对外的那一版删不了 |
 | `POST /downloads/tokens` | `downloads:manage`，要重新验证 | 发一把推送凭据，全文只返回这一次 |
 | `POST /downloads/tokens/{id}/remove` | `downloads:manage` | 作废一把凭据 |
 | `POST /downloads/push` | 推送凭据 | 推一版，先交清单，返回要传哪些。已经有了、比现在旧的，`id` 是 0 |
@@ -146,6 +147,7 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 |---|---|---|
 | `downloads_channel` | 每个渠道的来源、公钥和印记，对外的是哪一版 | 没有 |
 | `downloads_version` | 留着的每一版的清单和文件名单 | 没有 |
+| `downloads_keep` | 旧版本留几版，总的和单独定过的项目 | 没有 |
 | `downloads_token` | 推送凭据的哈希和末四位，管哪些渠道 | 没有 |
 | `downloads_count` | 每天每个文件发了多少字节、几次因为太忙没让下，留两年 | 没有，不记是谁下的 |
 | `downloads_line` | 改过的线路清单，和每个镜像上次试的结果 | 没有 |
@@ -157,9 +159,17 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 
 去掉插件后，表和文件都在，网页服务照样发已经公开的那一版。重新装上接着用。备份只有表，安装包不在里面：换服务器以后，每个渠道再推一次。
 
-不再要了，先在页面上删掉每个渠道，再删这六张表和 `data_dir("downloads")`。
+不再要了，先在页面上删掉每个渠道，再删这七张表和 `data_dir("downloads")`。
 
 ## 升级记录
+
+### 0.3.0
+
+- 旧版本留几版直接在“下载”页最上面改，每个项目可以单独定。会删哪几版先列出来，按了才删，也能单独删掉一版
+- 去掉了 `downloads_clean`、`downloads_keep` 两个设置和 `POST /downloads/tidy`，换成 `POST /downloads/keep`，多一张表 `downloads_keep`，升级时自动建。写在站点配置文件里的要先删掉
+- 升级后从“全部留着”开始。以前打开过自动清理的，在页面上重新定一次
+
+要退回 0.2.0，直接换回去就行，会照 0.2.0 那时的设置清理。
 
 ### 0.2.0
 

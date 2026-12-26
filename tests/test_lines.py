@@ -1,9 +1,9 @@
 """线路清单：后台改了马上对外，坏地址进不来，软件那一份照同一组例子读。"""
 import contextlib
-import hashlib
 import importlib.util
 import json
 import re
+import socket
 import threading
 import time
 from datetime import timedelta
@@ -187,12 +187,30 @@ def test_sample_really_compares(world, monkeypatch):
     assert world.hub.sample(f"{here}/away", sha)["wrong"] == "只能连外面的 https 网站"
 
 
-@pytest.mark.parametrize("ip", ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"])
+@pytest.mark.parametrize("ip", ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1",
+                                "64:ff9b::10.0.0.1", "::10.0.0.1", "::ffff:0:10.0.0.1", "fec0::1", "ff0e::1", "224.0.0.1"])
 def test_names_that_lead_inside(world, monkeypatch, ip):
     """域名像外面的，解析到内网，也不连。"""
     monkeypatch.setattr(hub.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("1.1.1.1", 443)), (0, 0, 0, "", (ip, 443))])
     monkeypatch.setattr(hub.socket, "create_connection", lambda *a: pytest.fail("连出去了"))
     assert world.hub.sample("https://a.example.cn/x", "")["wrong"] == "只能连外面的 https 网站"
+
+
+def test_dripping_headers_are_cut_off(monkeypatch):
+    """一个字节一个字节地回，每次都不到时限，加起来也不能超。"""
+    near, away = socket.socketpair()
+    near.settimeout(1)
+    hub.cut(near, 0.3)
+    begin = time.monotonic()
+    with contextlib.suppress(OSError):
+        while time.monotonic() - begin < 5:
+            away.send(b"x")
+            if near.recv(1) != b"x":
+                break
+            time.sleep(0.05)
+    assert time.monotonic() - begin < 2
+    near.close()
+    away.close()
 
 
 def test_the_page_for_my_own_network(world):
@@ -207,36 +225,7 @@ def test_the_page_for_my_own_network(world):
     assert nonce not in world.web.get("/downloads/lines/here").text
 
 
-# ---------------- 留几版 ----------------
-
-
-def test_keeps_everything_until_told(world):
-    world.site.stored |= {"downloads_clean": False, "downloads_keep": 10}
-    world.add(name="presets", follow="none", repo="", keys=[])
-    door = world.token("presets")
-
-    def push(n):
-        body = f"p{n}".encode()
-        file = {"name": f"p{n}.json", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
-        got = door.post("/downloads/push", json={"channel": "presets", "plain": json.dumps({"version": f"1.{n}"}), "files": [file]})
-        if got.status_code != 200:
-            return got
-        door.post("/downloads/push/part", params={"id": got.json()["id"], "sha256": file["sha256"], "at": 0}, content=body)
-        return door.post(f"/downloads/push/{got.json()['id']}/done")
-
-    for n in range(12):
-        assert push(n).status_code == 200
-    mine = lambda: [v["version"] for v in world.look(name="presets")["versions"]]
-    assert len(mine()) == 12
-    world.work()
-    world.web.post("/downloads/tidy")
-    assert len(mine()) == 12
-    # 退回到最旧的，再打开清理：对外的那一版留着
-    world.web.post(f"/downloads/versions/{world.look(name='presets')['versions'][-1]['id']}/use")
-    world.site.stored |= {"downloads_clean": True, "downloads_keep": 3}
-    assert world.web.post("/downloads/tidy").status_code == 200
-    assert mine() == ["1.11", "1.10", "1.0"] and world.now(name="presets") == "1.0"
-    assert [n for n in world.names("dl/app/presets") if n.startswith("p")] == ["p0.json", "p10.json", "p11.json"]
+# ---------------- 快放满了 ----------------
 
 
 def test_full_stops_and_tells(world, monkeypatch):
@@ -268,6 +257,11 @@ def test_choose(tool):
                 tool.choose(found, case["source"], case["mirror"])
         else:
             assert [w["id"] for w in tool.choose(found, case["source"], case["mirror"])] == case["ids"]
+
+
+def test_deep_nesting_falls_back(tool):
+    good = json.dumps({"schema": 1, "version": 5, "sources": []})
+    assert tool.best("[" * 60_000, good)["version"] == 5
 
 
 def test_refuse_probe_best_order(tool):

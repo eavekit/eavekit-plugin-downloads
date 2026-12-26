@@ -19,10 +19,17 @@ export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
     saveLines: (sources, version = s.box.lines.version) => post('/lines', { version, sources }),
     /** 从服务器试一条。mirror 空着是直连，key 写了就记下来 */
     test: (kind, mirror = '', key = '') => api.post('/downloads/lines/test', { ...kind, mirror, key }),
-    /** 照新的设置马上清一遍 */
-    tidy: () => post('/tidy'),
-    /** 打开自动清理会删掉的：除了对外的，每个渠道只留最新的 keep - 1 版 */
-    extra: keep => (s.box.channels || []).flatMap(c => c.versions.filter(v => v.ready && v.id !== c.current).slice(keep - 1).map(v => ({ c, v }))),
+    /** 旧版本留几版。project 空着是总的，versions 是 0 全部留着、null 照总的。gone 是给站长看过、会删的那几版，实际要删的比它多，后端回 409 */
+    keep: (project, versions, gone = []) => post('/keep', { project, versions, gone: gone.map(x => x.v.id) }),
+    /** 一个项目现在留几版，单独定过没有 */
+    kept: project => ({ versions: s.box.keep[project] ?? s.box.keep[''], own: project !== '' && project in s.box.keep }),
+    /** 改成留 versions 版会删掉哪些：除了对外的，每个渠道只留最新的 versions - 1 版。改总的，单独定过的项目不动 */
+    extra: (project, versions) => {
+      const most = versions ?? s.box.keep['']
+      return !most ? [] : s.box.channels.filter(c => project ? c.project === project : !(c.project in s.box.keep))
+        .flatMap(c => c.versions.filter(v => v.ready && v.id !== c.current).slice(most - 1).map(v => ({ c, v })))
+    },
+    drop: id => post(`/versions/${id}/remove`),
     load: async () => { s.box = await api.get('/downloads') },
     /** 按项目分开：[[项目, 渠道们]] */
     projects: () => { const out = new Map(); for (const c of s.box?.channels || []) out.set(c.project, [...out.get(c.project) || [], c]); return [...out] },

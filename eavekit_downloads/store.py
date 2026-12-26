@@ -33,6 +33,8 @@ version = Table(
     Column("by", String(10), nullable=False),  # push 推来的，pull 拉来的，hand 手动传的
     Column("at", BigInteger, nullable=False),
 )
+# 旧版本留几版，每个渠道各算各的。project 空着的是总的，没单独定过的项目照它。0 是全部留着，一条都没有也是全部留着
+keep = Table("downloads_keep", meta, Column("project", String(40), primary_key=True), Column("versions", Integer, nullable=False))
 # 推送用的凭据，只存哈希。一把管一个项目的几个渠道
 token = Table(
     "downloads_token", meta,

@@ -2,12 +2,14 @@
 
 经过谁都一样：清单要验签名，安装包要核对校验值。只去 GitHub 和站长填的镜像，跳转也一样，填错来源也连不到站点内部。"""
 
+import contextlib
 import hashlib
 import http.client
 import ipaddress
 import re
 import socket
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -32,14 +34,40 @@ def outside(url: str) -> bool:
     return at.scheme == "https" and bool(HOST.fullmatch(at.netloc))
 
 
+# 里面包着一个 IPv4 的几段 IPv6，看最后四个字节
+WRAPPED = [ipaddress.ip_network(x) for x in ("64:ff9b::/96", "::/96", "::ffff:0:0:0/96")]
+
+
+def far(text: str) -> bool:
+    """是不是外面的 IP。"""
+    ip = ipaddress.ip_address(text)
+    if ip.version == 6 and any(ip in net for net in WRAPPED):
+        ip = ipaddress.ip_address(ip.packed[-4:])
+    return ip.is_global and not ip.is_multicast and not getattr(ip, "is_site_local", False)
+
+
+def cut(sock: socket.socket, after: float) -> None:
+    """到点就断开，不管对方是不是还在一个字节一个字节地回。"""
+    same = sock.dup()
+
+    def end() -> None:
+        with same, contextlib.suppress(OSError):
+            same.shutdown(socket.SHUT_RDWR)
+
+    timer = threading.Timer(after, end)
+    timer.daemon = True
+    timer.start()
+
+
 class _Line(http.client.HTTPSConnection):
     """先查出 IP，是外面的才连，连的就是查到的那个：中途换解析也绕不进内网。"""
 
     def connect(self) -> None:
         found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
-        if not found or not all(ipaddress.ip_address(x[4][0]).is_global for x in found):
+        if not found or not all(far(x[4][0]) for x in found):
             raise Inside
         self.sock = socket.create_connection(found[0][4][:2], self.timeout)
+        cut(self.sock, self.timeout)
         self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
 
 
@@ -104,6 +132,8 @@ class Hub:
                     body += block
                     if time.monotonic() - begin > TEST:
                         raise TimeoutError
+                if time.monotonic() - begin > TEST:
+                    raise TimeoutError
         except Inside:
             return out | {"wrong": "只能连外面的 https 网站"}
         except urllib.error.HTTPError as e:
@@ -113,7 +143,7 @@ class Hub:
             why = getattr(e, "reason", e)
             if isinstance(why, Inside):
                 return out | {"wrong": "只能连外面的 https 网站"}
-            if isinstance(why, TimeoutError):
+            if isinstance(why, TimeoutError) or time.monotonic() - begin > TEST:  # 到点被断开的也算
                 return out | {"wrong": f"{TEST} 秒没下完 {HEAD >> 10} KB" if out["ms"] else f"{TEST} 秒没回话"}
             return out | {"wrong": f"连不上：{type(why).__name__}"}
         out |= {"speed": round(len(body) / max(time.monotonic() - begin, 0.001)), "sha256": hashlib.sha256(body).hexdigest()}
