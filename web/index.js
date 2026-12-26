@@ -49,10 +49,10 @@ export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
     /** 手动换一版。files 是选中的文件，里面要有 version.signed.json。断了再来一次，会接着传 */
     async upload(c, files) {
       const all = new Map([...files].map(f => [f.name, f])), signed = all.get('version.signed.json')
-      if (!signed) throw new Error('要一起选上 version.signed.json')
+      if (!signed) throw new Error('请同时选择 version.signed.json')
       const got = await api.post(`/downloads/channels/${c.id}/offer`, { signed: await signed.text() })
       const lost = got.files.filter(f => f.have < f.size && all.get(f.name)?.size !== f.size)
-      if (lost.length) throw new Error(`还要选上 ${lost.map(f => f.name).join('、')}，大小要和清单里一样`)
+      if (lost.length) throw new Error(`缺少文件：${lost.map(f => f.name).join('、')}，文件大小须与清单一致`)
       const total = got.files.reduce((n, f) => n + f.size, 0)
       s.sent = { done: got.files.reduce((n, f) => n + f.have, 0), total }
       try {

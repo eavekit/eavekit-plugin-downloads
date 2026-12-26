@@ -78,14 +78,14 @@ def test_goes_on_after_a_break(world):
     world.release("1.0.0", files={"app-1.0.0.apk": body})
     world.hub.cut = 300_000
     world.work()
-    assert world.now() is None and "断了" in world.look()["problem"]
+    assert world.now() is None and "下载中断" in world.look()["problem"]
     world.work()
     assert world.now() == "1.0.0" and world.hub.ranges == [300_000]
     assert (world.root / "dl/app/release/app-1.0.0.apk").read_bytes() == body
     assert not list((world.root / "tmp").glob("*.get"))
 
 
-BAD = [("key", "签名不对"), ("body", "对不上"), ("name", "名字不对"), ("channel", "beta 渠道"), ("again", "版本号没变"), ("clash", "文件名里要带版本号")]
+BAD = [("key", "签名无效"), ("body", "不一致"), ("name", "名称无效"), ("channel", "beta 渠道"), ("again", "版本号未变"), ("clash", "请在文件名中加入版本号")]
 
 
 @pytest.mark.parametrize("how, why", BAD)
@@ -129,7 +129,7 @@ def test_notes_may_change(world):
 def test_offline_waits_a_day_before_telling(world):
     world.add()
     world.work()
-    assert world.look()["problem"] == "没有这个文件" and world.checks() == {}
+    assert world.look()["problem"] == "文件不存在" and world.checks() == {}
     world.site.clock += timedelta(hours=25)
     world.work()
     assert "downloads app/release" in world.checks()
@@ -154,7 +154,7 @@ def test_stays_on_github(world):
     world.add()
     world.hub.turn["/site/me/app/releases/latest/download/" + SIGNED] = "http://169.254.169.254/x"
     world.work()
-    assert "别的网站" in world.look()["problem"]
+    assert "其他网站" in world.look()["problem"]
 
 
 def test_no_room(world, monkeypatch):
@@ -163,7 +163,7 @@ def test_no_room(world, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(world.plugin.downloads, "limit", lambda: 1000)
         world.work()
-        assert "总大小" in world.look()["problem"]
+        assert "总容量上限" in world.look()["problem"]
     monkeypatch.setattr(shelf, "SPARE", 1 << 60)
     world.work()
     assert "磁盘" in world.look()["problem"] and world.now() is None
@@ -198,7 +198,7 @@ def test_too_slow_is_left_for_next_time(world):
     world.release("1.0.0", files={"app-1.0.0.apk": b"x" * 20_000})
     world.hub.wait, world.hub.patience = 0.1, 0.3
     world.work()
-    assert "太慢" in world.look()["problem"] and 0 < next((world.root / "tmp").glob("*.get")).stat().st_size < 20_000
+    assert "速度过慢" in world.look()["problem"] and 0 < next((world.root / "tmp").glob("*.get")).stat().st_size < 20_000
     world.hub.wait = 0
     world.work()
     assert world.now() == "1.0.0"
@@ -244,7 +244,7 @@ def test_push_goes_on_and_finds_lost_files(world):
     assert door.post(f"/downloads/push/{id}/done").json() == {"version": "1.0.0"}  # 回信丢了，再问一遍
     (world.root / "dl/app/release/a-1.apk").unlink()
     world.work()
-    assert "再推一次" in world.checks()["downloads app/release"]
+    assert "重新推送" in world.checks()["downloads app/release"]
     world.push(door, signed, files)
     world.work()
     assert world.checks() == {} and "a-1.apk" in world.names()
@@ -455,7 +455,7 @@ def test_changed_in_the_database_is_noticed(world):
             db.execute(update(channel).values(**change))
             db.commit()
             world.plugin.work(db)
-            assert world.now() == "1.0.0" and "确认过的不一样" in world.checks()["downloads app/release"]
+            assert world.now() == "1.0.0" and "与确认时不一致" in world.checks()["downloads app/release"]
             db.execute(update(channel).values(repo=was.repo, keys=was.keys, seal=was.seal))
             db.commit()
     world.work()
@@ -471,7 +471,7 @@ def test_changed_manifest_in_the_database_is_not_shown(world):
         db.execute(update(version).values(signed=signed))
         db.commit()
     world.work()
-    assert "签名不对" in world.look()["problem"] and (world.root / "dl/app/release" / SIGNED).read_bytes() != signed
+    assert "签名无效" in world.look()["problem"] and (world.root / "dl/app/release" / SIGNED).read_bytes() != signed
 
 
 def test_change_source(world):
@@ -487,7 +487,7 @@ def test_change_source(world):
     world.work()
     assert world.now() == "1.1.0" and len(world.look()["prints"]) == 2
     assert "旧公钥" in world.add(keys=[old.public]).json()["detail"]
-    assert [t for _, k, t in world.site.notices if k == "downloads.source"] == ["软件下载多了 app 的 release 的来源", "软件下载改了 app 的 release 的来源"]
+    assert [t for _, k, t in world.site.notices if k == "downloads.source"] == ["已添加 app 的 release 的下载来源", "已更改 app 的 release 的下载来源"]
 
 
 @pytest.mark.parametrize("change", [
@@ -525,7 +525,7 @@ def test_by_hand(world):
     signed, files = make(world.key, "2.0.0")
     got = world.web.post(f"/downloads/channels/{c}/offer", json={"signed": signed.decode()}).json()
     assert [f["have"] for f in got["files"]] == [0, 0]
-    assert "还缺" in world.web.post(f"/downloads/versions/{got['id']}/use").json()["detail"]
+    assert "缺少文件" in world.web.post(f"/downloads/versions/{got['id']}/use").json()["detail"]
     for f in got["files"]:
         body = files[f["name"]]
         assert send(world, got["id"], f["sha256"], body[:700]).json() == {"have": 700}
@@ -542,12 +542,12 @@ def test_by_hand_refuses(world):
     world.add()
     c = world.look()["id"]
     offer = lambda signed: world.web.post(f"/downloads/channels/{c}/offer", json={"signed": signed.decode()})
-    assert "签名不对" in offer(make(Key(), "1.0.0")[0]).json()["detail"]
+    assert "签名无效" in offer(make(Key(), "1.0.0")[0]).json()["detail"]
     assert offer(b"{}").status_code == 400
     assert send(world, 1, "0" * 64, b"x").status_code == 404
     got = offer(make(world.key, "1.0.0", files={"a.apk": b"good"})[0]).json()
     assert send(world, got["id"], got["files"][0]["sha256"], b"toolong").status_code == 409
-    assert "对不上" in send(world, got["id"], got["files"][0]["sha256"], b"evil").json()["detail"]
+    assert "不一致" in send(world, got["id"], got["files"][0]["sha256"], b"evil").json()["detail"]
     assert send(world, got["id"], got["files"][0]["sha256"], b"good").json() == {"have": 4}
     world.site.clock += timedelta(days=2)
     world.work()

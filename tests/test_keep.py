@@ -111,7 +111,7 @@ def test_one_bad_channel_does_not_stop_the_rest(shop):
     assert shop.keep(2, [*shop.ids("a", "1.0"), *shop.ids("b", "1.0")]).status_code == 200
     assert shop.have("b") == ["1.2", "1.1"] and len(shop.have("a")) == 3
     shop.world.work()
-    assert "确认过的不一样" in shop.channel("a")["problem"]
+    assert "与确认时不一致" in shop.channel("a")["problem"]
 
 
 def test_delete_one_by_hand(shop):

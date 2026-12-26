@@ -72,13 +72,13 @@ class Lines:
         """整份换掉。seen 是改之前看到的版本，别处先改过就不盖掉。不提交，要占着 locked()。"""
         version = self._now(db)[0]
         if seen != version:
-            raise Refuse("清单刚在别处改过，重新打开再改", 409)
-        once = lambda what, some: len({x["id"] for x in some}) == len(some) or self._no(f"{what}的代号重了")
+            raise Refuse("线路清单已在别处更新，请重新打开后编辑", 409)
+        once = lambda what, some: len({x["id"] for x in some}) == len(some) or self._no(f"{what}的标识重复")
         if {"auto", "direct"} & {x["id"] for s in sources for x in (s, *s["mirrors"])}:
-            raise Refuse("auto 和 direct 留给软件的设置用，换个代号")
+            raise Refuse("auto 和 direct 为保留标识，请更换")
         once("来源", sources)
         if SITE not in {s["id"] for s in sources}:
-            raise Refuse("自己的网站不能删，不用就停用")
+            raise Refuse("不能删除自己的网站，不使用时可以停用")
         for s in sources:
             name = s["name"]
             once(f"{name} 里镜像", s["mirrors"])
@@ -89,17 +89,17 @@ class Lines:
                 continue
             for k in s["kinds"].values():
                 if not plain(k["base"]):
-                    raise Refuse(f"{name} 的原地址写成 https://域名/ 这样，用 / 结尾")
+                    raise Refuse(f"{name} 的原地址格式应为 https://域名/，以 / 结尾")
                 if k["sample"] and not k["sample"].startswith(k["base"]):
-                    raise Refuse(f"{name} 的试用文件要在它的原地址下面")
+                    raise Refuse(f"{name} 的测试文件必须位于原地址之下")
             for m in s["mirrors"]:
                 if not m["urls"] or not {*m["urls"]} <= {*s["kinds"]}:
-                    raise Refuse(f"{m['name']} 至少写一个地址")
+                    raise Refuse(f"{m['name']} 至少需要一个地址")
                 if not all(map(mirror_ok, m["urls"].values())):
-                    raise Refuse(f"{m['name']} 的地址写成 https://域名/{{url}} 或 https://域名/{{path}}")
+                    raise Refuse(f"{m['name']} 的地址格式应为 https://域名/{{url}} 或 https://域名/{{path}}")
         body = {"version": version + 1, "at": self.it.time(), "sources": sources}
         if len(self._public(version + 1, "", sources)) > BIG:
-            raise Refuse("清单太长了，删掉一些不用的")
+            raise Refuse("清单过长，请删除不使用的条目")
         db.execute(update(line).values(**body) if self._row(db) else insert(line).values(id=1, checks={}, **body))
 
     @staticmethod
@@ -111,7 +111,7 @@ class Lines:
     def test(self, db: Any, base: str, sample: str, sha256: str, mirror: str) -> dict:
         """从服务器试一条，存没存过都行。只连外面的 https，内网的地址在 hub 里挡。"""
         if not plain(base) or not sample.startswith(base) or (mirror and not mirror_ok(mirror)):
-            raise Refuse("地址写得不对，没法试")
+            raise Refuse("地址格式错误，无法测试")
         self.it.host.release(db)
         return self.hub.sample(way(base, mirror, sample), sha256) | {"at": self.it.time()}
 
@@ -165,7 +165,7 @@ class Lines:
         """以前通、后来连着几天不通的，给告警；内容不对的，没通过也告警。从服务器一直连不上的不算，用户那边可能是好的。"""
         row, early = self._row(db), self.it.time() - PATIENCE
         checks = row.checks if row else {}
-        return {f"downloads line {key}": f"{s['name']} 的镜像 {m['name']} 三天没通了，去“软件”页停掉或者换一个：{c['wrong']}"
+        return {f"downloads line {key}": f"{s['name']} 的镜像 {m['name']} 已连续三天不可用，请到“软件”页停用或更换：{c['wrong']}"
                 for key, s, m, *_ in self._all(self._now(db)[2]) if m and m["open"] and s["open"] and (c := checks.get(key)) and c["since"] and c["since"] < early
                 and (c.get("good") or "内容" in c["wrong"])}
 
