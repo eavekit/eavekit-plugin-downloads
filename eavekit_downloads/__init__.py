@@ -137,7 +137,7 @@ class Downloads(Plugin):
     title = "软件下载"
     tags = ("网站", "文件")
     protocol = "0.1"
-    version = "0.3.0"
+    version = "0.3.1"
     project = "eavekit/eavekit-plugin-downloads"
     needs = ("storage", "step_up")
     uses = ("vault",)

@@ -58,4 +58,8 @@ line = Table(
     Column("checks", JSON, nullable=False),  # {来源/镜像/类型: {at, ms, speed, sha256, wrong, since, good}}，上次试的结果，good 是最近一次通的时候
 )
 # 日志读到哪了
-mark = Table("downloads_mark", meta, Column("path", Text, primary_key=True), Column("file", String(40), nullable=False), Column("place", BigInteger, nullable=False))
+mark = Table(
+    "downloads_mark", meta,
+    Column("path", Text().with_variant(String(500), "mysql", "mariadb"), primary_key=True), Column("file", String(40), nullable=False),
+    Column("place", BigInteger, nullable=False),
+)

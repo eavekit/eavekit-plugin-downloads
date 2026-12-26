@@ -33,7 +33,7 @@ kit = Kit(Site(), [Downloads()])
 4. 填上 `downloads_url`，页面上才有链接。
 5. 在“软件下载”页加一个渠道，发一把凭据，照下面接上项目。
 
-需要协议 0.1，数据库用 SQLite 或 PostgreSQL 都行，不用参数。开几个进程都行，要看得到同一个 `data_dir`。
+需要协议 0.1，数据库用 SQLite、PostgreSQL、MySQL、MariaDB 都行，不用参数。开几个进程都行，要看得到同一个 `data_dir`。
 
 不要它：从清单里去掉，重启。已经公开的文件还在，网页服务照样发。
 
@@ -163,6 +163,12 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 
 ## 升级记录
 
+### 0.3.1
+
+MySQL、MariaDB 也能用了，以前建不了表。别的没有变。
+
+要框架 0.1.25。没有升级步骤，能直接退回 0.3.0。
+
 ### 0.3.0
 
 - 旧版本留几版直接在“下载”页最上面改，每个项目可以单独定。会删哪几版先列出来，按了才删，也能单独删掉一版
@@ -192,7 +198,7 @@ pip install --find-links vendor -e '.[dev]'
 pytest && (cd web && node --test)
 ```
 
-换成 PostgreSQL 再测一遍。它会清空那个库的 `public`，只能指向空库：
+换成 PostgreSQL、MySQL 或 MariaDB 再测一遍。会清空那个库，只能指向专门测试用的空库：
 
 ```bash
 EAVEKIT_TEST_DB=postgresql+psycopg://用户:密码@127.0.0.1/空库 pytest
