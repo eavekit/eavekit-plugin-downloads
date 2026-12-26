@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>从这台设备测线路</title>
+<title>本设备线路测试</title>
 <style>
 :root { color-scheme: light dark; font: 16px/1.6 system-ui, sans-serif }
 body { max-width: 860px; margin: 32px auto; padding: 0 16px }
@@ -12,9 +12,9 @@ li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px
 .bad { color: light-dark(#a3201a, #ff9b8f) } .best { font-weight: 600 }
 button { font: inherit; min-height: 44px; padding: 0 14px }
 </style>
-<h1>从这台设备测线路</h1>
-<p>走的是这台设备现在的网络，开着代理的话测到的是代理。标“没核对”的，网站不让浏览器读内容，只知道下完用了多久。</p>
-<p><button id="go">再测一遍</button> <span id="now" role="status"></span></p>
+<h1>本设备线路测试</h1>
+<p>测试使用本设备当前的网络；如已启用代理，结果为代理的速度。标有“未校验”的网站不允许浏览器读取内容，只能显示下载用时。</p>
+<p><button id="go">重新测试</button> <span id="now" role="status"></span></p>
 <main></main>
 <script nonce="@NONCE@">
 const LINES = @LINES@, HEAD = 262144, WAIT = 15000, main = document.querySelector('main'), go = document.querySelector('#go'), now = document.querySelector('#now')
@@ -27,14 +27,14 @@ const read = async one => {
   const begin = performance.now(), stop = new AbortController(), late = setTimeout(() => stop.abort(), WAIT)
   try {
     const got = await fetch(one.url, { headers: { Range: `bytes=0-${HEAD - 1}` }, signal: stop.signal, cache: 'no-store', credentials: 'omit' })
-    if (!got.ok) return { wrong: `对方回了 ${got.status}` }
+    if (!got.ok) return { wrong: `服务器返回 ${got.status}` }
     const body = new Uint8Array(HEAD), from = got.body.getReader()
     let have = 0
     while (have < HEAD) { const { done, value } = await from.read(); if (done) break; const part = value.subarray(0, HEAD - have); body.set(part, have); have += part.length }
     const took = performance.now() - begin
     from.cancel()
-    if (!have || one.sha256 && crypto.subtle && await hex(body.subarray(0, have)) !== one.sha256) return { wrong: '给的内容不对' }
-    return { speed: have / took * 1000, note: one.sha256 ? '' : '内容会变，没核对' }
+    if (!have || one.sha256 && crypto.subtle && await hex(body.subarray(0, have)) !== one.sha256) return { wrong: '内容校验失败' }
+    return { speed: have / took * 1000, note: one.sha256 ? '' : '内容可变，未校验' }
   } finally { clearTimeout(late) }
 }
 // 被跨域挡住的：读不到内容，等它下完，看用了多久
@@ -44,12 +44,12 @@ const blind = async one => {
   try {
     await fetch(url, { mode: 'no-cors', signal: stop.signal, cache: 'no-store', credentials: 'omit' })
     const took = await ended
-    return took ? { took, note: '没核对' } : { wrong: `${WAIT / 1000} 秒没下完` }
+    return took ? { took, note: '未校验' } : { wrong: `${WAIT / 1000} 秒内未下载完` }
   } finally { clearTimeout(late) }
 }
 const test = async one => {
-  try { return await read(one) } catch (e) { if (e.name === 'AbortError') return { wrong: `${WAIT / 1000} 秒没下完` } }
-  try { return await blind(one) } catch (e) { return { wrong: e.name === 'AbortError' ? `${WAIT / 1000} 秒没回话` : '连不上' } }
+  try { return await read(one) } catch (e) { if (e.name === 'AbortError') return { wrong: `${WAIT / 1000} 秒内未下载完` } }
+  try { return await blind(one) } catch (e) { return { wrong: e.name === 'AbortError' ? `${WAIT / 1000} 秒内无响应` : '连接失败' } }
 }
 const all = async () => {
   go.disabled = true
@@ -58,17 +58,17 @@ const all = async () => {
     const head = document.createElement('h2'), list = document.createElement('ul')
     head.textContent = title
     main.append(head, list)
-    return lines.map(one => { const row = document.createElement('li'), name = document.createElement('span'), told = document.createElement('span'); name.textContent = one.name; told.textContent = '等着'; row.append(name, told); list.append(row); return { one, row, told, list } })
+    return lines.map(one => { const row = document.createElement('li'), name = document.createElement('span'), told = document.createElement('span'); name.textContent = one.name; told.textContent = '等待中'; row.append(name, told); list.append(row); return { one, row, told, list } })
   })
   let left = jobs.length
   const queue = [...jobs]
   await Promise.all([1, 2, 3].map(async () => {
     for (let job; job = queue.shift();) {
-      job.told.textContent = '在测'
+      job.told.textContent = '测试中'
       const got = job.got = await test(job.one)
-      job.told.textContent = got.wrong || [got.speed ? rate(got.speed) : `${(got.took / 1000).toFixed(1)} 秒下完`, got.note].filter(Boolean).join('，')
+      job.told.textContent = got.wrong || [got.speed ? rate(got.speed) : `${(got.took / 1000).toFixed(1)} 秒下载完成`, got.note].filter(Boolean).join('，')
       job.told.className = got.wrong ? 'bad' : ''
-      now.textContent = --left ? `还剩 ${left} 条` : '测完了'
+      now.textContent = --left ? `剩余 ${left} 条` : '测试完成'
     }
   }))
   for (const list of new Set(jobs.map(j => j.list))) {

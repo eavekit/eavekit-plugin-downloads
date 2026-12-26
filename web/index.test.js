@@ -30,13 +30,13 @@ test('软件列表、一个软件一页，没有别的插件时不多出一栏',
   assert.match(p.text(), /dawnrelease 1\.0；beta 2\.0/)
   p.press('dawn')
   assert.deepEqual([p.buttons().includes('版本'), p.text().includes('ink'), p.buttons().includes('全部软件')], [false, false, true])
-  p.press('加一个渠道')
-  assert.ok(!p.text().includes('名字，小写'))
+  p.press('添加渠道')
+  assert.ok(!p.text().includes('名称（小写'))
   p.press('全部软件')
-  p.press('加一个软件')
-  assert.ok(p.text().includes('名字，小写'))
+  p.press('添加软件')
+  assert.ok(p.text().includes('名称（小写'))
   const guest = await whole(undefined, () => false)
-  assert.ok(!guest.buttons().some(x => ['推送凭据', '加一个软件', '全部留着'].includes(x)))
+  assert.ok(!guest.buttons().some(x => ['推送凭据', '添加软件', '保留全部'].includes(x)))
 })
 test('别的插件放进来的一栏：名字合起来，没权限的不放，坏了的不连累这一页', async t => {
   t.mock.method(console, 'error', () => {})
@@ -58,12 +58,12 @@ test('别的插件放进来的一栏：名字合起来，没权限的不放，�
   assert.equal(draw().tag, 'p')
   p.press('全部软件')
   p.press('syncoj')
-  assert.match(p.text(), /还没有渠道/)
+  assert.match(p.text(), /暂无渠道/)
   for (const [bad, title] of [[{ badge: () => Symbol('x') }, '乙'], [{ badge: () => Object.create(null) }, '乙'], [{ badge: () => 0 }, '乙'], [{ badge: async () => 1, apps: async () => ['x'] }, '乙'], [{ apps: () => [Symbol('x'), null, 3] }, '乙'], [null], [{ title: Symbol('x') }], [{ component: undefined }]]) {
     const q = await whole(() => [{ plugin: 'bad', value: bad && { title: '乙', component, ...bad } }])
     assert.ok(q.text().endsWith('ink' + 'release 3.0'), q.text())
     q.press('ink')
-    assert.deepEqual(q.buttons().slice(1, title ? 3 : 2), title ? ['版本', title] : ['加一个渠道'])
+    assert.deepEqual(q.buttons().slice(1, title ? 3 : 2), title ? ['版本', title] : ['添加渠道'])
   }
   const lone = await whole(boom)
   assert.match(lone.text(), /dawn/)
@@ -136,7 +136,7 @@ const desk = () => {
 test('表单开着时别处改过、页面又取了一次，存和删都不盖掉别人的', async () => {
   const add = x => x.unshift(desk().one('new.cn')), drop = x => x.shift()
   for (const [open, change, go] of [
-    ['改 GitHub', add, 'submit'], ['改 GitHub', add, '真的删掉 GitHub 和它的镜像'], ['改 b.cn', drop, 'submit'], ['改 b.cn', drop, '真的删掉 b.cn'], ['给 GitHub 加一个镜像', drop, 'submit']
+    ['编辑 GitHub', add, 'submit'], ['编辑 GitHub', add, '真的将删除 GitHub 及其镜像'], ['编辑 b.cn', drop, 'submit'], ['编辑 b.cn', drop, '真的将删除 b.cn'], ['为 GitHub 添加镜像', drop, 'submit']
   ]) {
     const p = desk()
     await p.d.load()
@@ -152,15 +152,15 @@ test('表单开着时别处改过、页面又取了一次，存和删都不盖�
 test('没人抢着改，改的和删的就是那一条；没存上会取新的，重新打开就能改', async () => {
   const p = desk()
   await p.d.load()
-  await p.press('改 b.cn', 'aria-label')
+  await p.press('编辑 b.cn', 'aria-label')
   p.s.mirror.name = '乙'
   await p.submit()
-  assert.deepEqual([p.there.sources[0].mirrors[1].name, p.s.mirror, p.s.said], ['乙', null, '存好了，已经对外'])
-  await p.press('改 乙', 'aria-label')
+  assert.deepEqual([p.there.sources[0].mirrors[1].name, p.s.mirror, p.s.said], ['乙', null, '已保存并生效'])
+  await p.press('编辑 乙', 'aria-label')
   p.elsewhere(x => x.shift())
-  await p.press('真的删掉 乙')
+  await p.press('真的将删除 乙')
   assert.equal(p.s.wrong, '409')
-  await p.press('改 乙', 'aria-label')
-  await p.press('真的删掉 乙')
+  await p.press('编辑 乙', 'aria-label')
+  await p.press('真的将删除 乙')
   assert.deepEqual(p.ids(), ['c.cn'])
 })

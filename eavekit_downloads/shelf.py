@@ -69,7 +69,7 @@ class Shelf:
     def part(self, channel: int, sha256: str, kind: str) -> Path:
         """每个渠道各放各的，别的渠道的凭据碰不到。kind：get 是拉来的，put 是推来的和手动传的。"""
         if not SHA256.fullmatch(sha256):
-            raise Bad("校验值不对")
+            raise Bad("校验值有误")
         return self.tmp / f"{channel}-{sha256}.{kind}"
 
     def tidy(self, channel: int, keep: set[str]) -> None:
@@ -82,14 +82,14 @@ class Shelf:
         """收完了，核对。不对就扔掉，下次从头来。"""
         if not part.is_file() or part.stat().st_size != size or digest(part) != sha256:
             part.unlink(missing_ok=True)
-            raise Bad("文件和清单对不上，已经扔掉，再传一次")
+            raise Bad("文件与清单不一致，已丢弃，请重新上传")
 
     def room(self, size: int, limit: int) -> None:
         """放得下才开始。limit 是这个插件一共能占多少。"""
         if shutil.disk_usage(self.root).free - size < SPARE:
-            raise Later("磁盘剩得不多，先不下")
+            raise Later("磁盘空间不足，已暂停下载")
         if self.used() + size > limit:
-            raise Later("超过了设置里的总大小，先不下")
+            raise Later("超过总容量上限，已暂停下载")
 
     def left(self, limit: int) -> int:
         """还能放多少，上限和磁盘哪个先到算哪个。"""

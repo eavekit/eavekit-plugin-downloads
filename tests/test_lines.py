@@ -121,7 +121,7 @@ def test_checking_mirrors(world, monkeypatch):
 
     def sample(url, sha256):
         asked.append(url)
-        return {"ms": 1, "speed": 9, "sha256": sha256, "wrong": "给的内容不对" if "b.example" in url else ""}
+        return {"ms": 1, "speed": 9, "sha256": sha256, "wrong": "内容校验失败" if "b.example" in url else ""}
 
     monkeypatch.setattr(world.hub, "sample", sample)
 
@@ -182,9 +182,9 @@ def test_sample_really_compares(world, monkeypatch):
     sha, here = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", world.hub.here
     monkeypatch.setattr(hub, "outside", lambda url, real=hub.outside: url.startswith(here) or real(url))
     assert world.hub.sample(f"{here}/a.txt", sha) | {"ms": 0, "speed": 0} == {"ms": 0, "speed": 0, "sha256": sha, "wrong": ""}
-    assert world.hub.sample(f"{here}/a.txt", "0" * 64)["wrong"] == "给的内容不对"
-    assert world.hub.sample(f"{here}/none.txt", sha)["wrong"] == "没有这个文件"
-    assert world.hub.sample(f"{here}/away", sha)["wrong"] == "只能连外面的 https 网站"
+    assert world.hub.sample(f"{here}/a.txt", "0" * 64)["wrong"] == "内容校验失败"
+    assert world.hub.sample(f"{here}/none.txt", sha)["wrong"] == "文件不存在"
+    assert world.hub.sample(f"{here}/away", sha)["wrong"] == "仅支持公网 https 网站"
 
 
 @pytest.mark.parametrize("ip", ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1",
@@ -193,7 +193,7 @@ def test_names_that_lead_inside(world, monkeypatch, ip):
     """域名像外面的，解析到内网，也不连。"""
     monkeypatch.setattr(hub.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("1.1.1.1", 443)), (0, 0, 0, "", (ip, 443))])
     monkeypatch.setattr(hub.socket, "create_connection", lambda *a: pytest.fail("连出去了"))
-    assert world.hub.sample("https://a.example.cn/x", "")["wrong"] == "只能连外面的 https 网站"
+    assert world.hub.sample("https://a.example.cn/x", "")["wrong"] == "仅支持公网 https 网站"
 
 
 def test_dripping_headers_are_cut_off(monkeypatch):
@@ -234,10 +234,10 @@ def test_full_stops_and_tells(world, monkeypatch):
     world.work()
     assert "downloads space" not in world.checks()
     monkeypatch.setattr(world.plugin.downloads, "limit", lambda: world.plugin.downloads.shelf.used() + 10)
-    assert "快放满了" in world.checks()["downloads space"]
+    assert "存储空间不足" in world.checks()["downloads space"]
     world.release("1.1")
     world.work()
-    assert world.now() == "1.0" and "总大小" in world.look()["problem"]
+    assert world.now() == "1.0" and "总容量上限" in world.look()["problem"]
 
 
 # ---------------- 给软件用的那一份 ----------------

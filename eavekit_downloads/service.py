@@ -67,15 +67,15 @@ class Downloads:
 
     def _sealed(self, row: Any) -> None:
         if row.seal != self.seal(row.project, row.name, row.follow, row.repo, row.place, row.keys):
-            raise Bad("来源或公钥和确认过的不一样，先停在这一版。不是你改的就查一下数据库，是的话重新存一次来源")
+            raise Bad("来源或公钥与确认时不一致，已停止更新。如非本人操作，请检查数据库；如是本人更改，请重新保存来源")
 
     def save(self, db: Any, project: str, name: str, follow: str, repo: str, place: str, keys: list[str]) -> bool:
         """加一个渠道，有了就换来源和公钥。返回是不是新加的。不提交，调用的一方占着 locked()。"""
         repo, place = "" if follow == "none" else repo, place if follow == "branch" else ""
         if follow != "none" and (not REPO.fullmatch(repo) or repo.endswith((".", ".git"))):
-            raise Refuse("仓库写成「所有者/仓库」")
+            raise Refuse("仓库格式应为“所有者/仓库”")
         if follow != "none" and not keys:
-            raise Refuse("没有签名的只收推送，不能拉取")
+            raise Refuse("未签名的渠道仅支持推送，不能拉取")
         try:
             if follow == "branch":
                 path_ok(place)
@@ -90,19 +90,19 @@ class Downloads:
             return True
         now = self._version(db, old.current)
         if now and bool(now.signed) != bool(keys):
-            raise Refuse("有签名和没签名的不能互换，先删掉再加", 409)
+            raise Refuse("已签名和未签名的渠道不能互换，请删除后重新添加", 409)
         if now and keys:
             try:
                 open_signed(now.signed, name, keys)
             except Bad:
-                raise Refuse("现在这一版不是这些公钥签的，把旧公钥也填上", 409) from None
+                raise Refuse("当前版本不是由这些公钥签名的，请同时填写旧公钥", 409) from None
         db.execute(update(channel).where(channel.c.id == old.id).values(**new))
         return False
 
     def _channel(self, db: Any, id: int) -> Any:
         row = db.execute(select(channel).where(channel.c.id == id)).one_or_none()
         if row is None:
-            raise Refuse("没有这个渠道", 404)
+            raise Refuse("渠道不存在", 404)
         return row
 
     def _version(self, db: Any, id: int | None) -> Any:
@@ -137,7 +137,7 @@ class Downloads:
                 return
             except (Bad, Later, OSError) as e:
                 db.rollback()
-                text = str(e) if isinstance(e, Bad | Later) else f"写不进磁盘：{type(e).__name__}"
+                text = str(e) if isinstance(e, Bad | Later) else f"磁盘写入失败：{type(e).__name__}"
                 told = {"problem": text[:300], "urgent": not isinstance(e, Later), "since": row.since or self.time()}  # 从第一次不成的时候算起
                 log.warning("%s 的 %s 没有换：%s", row.project, row.name, text)
             finally:
@@ -149,7 +149,7 @@ class Downloads:
     def _whole(self, db: Any, row: Any) -> None:
         now, home = self._version(db, row.current), self.shelf.home(row.project, row.name)
         if row.follow == "none" and now and (lost := [f["name"] for f in now.files if not self.shelf.has(home, f)]):
-            raise Bad(f"少了 {lost[0]}，再推一次这一版")
+            raise Bad(f"缺少文件 {lost[0]}，请重新推送此版本")
 
     def _settle(self, db: Any, id: int) -> None:
         """照数据库把磁盘摆好。上次停在半路的，这里补上。"""
@@ -177,7 +177,7 @@ class Downloads:
         now = self._version(db, row.current)
         if now and got.version == now.version:
             if not same(got.files, now.files):
-                raise Bad(f"{got.version} 的内容变了，版本号没变，先不换")
+                raise Bad(f"{got.version} 的内容已变化但版本号未变，未更新")
             home = self.shelf.home(row.project, row.name, row.open)
             return (got.manifest, got.signed) != (now.manifest, now.signed) or not all(self.shelf.has(home, f) for f in got.files)
         return newer(got.version, now.version if now else "") and newer(got.version, row.skip)
@@ -199,7 +199,7 @@ class Downloads:
                 fine = True
             except (Bad, Later) as e:
                 # 镜像给错的不算出事，它本来就不可信；GitHub 自己给的不对才要紧
-                why = Later(f"镜像给的不对：{e}") if way and isinstance(e, Bad) else why if isinstance(why, Bad) else e
+                why = Later(f"镜像返回的内容有误：{e}") if way and isinstance(e, Bad) else why if isinstance(why, Bad) else e
         if why and (isinstance(why, Bad) or not fine):
             raise why
 
@@ -223,7 +223,7 @@ class Downloads:
             except Bad:
                 if fresh:
                     raise
-                raise Later("接着上次下的对不上，下次从头下") from None
+                raise Later("无法继续上次的下载，下次将重新下载") from None
             done += f["size"]
 
     def _place(self, row: Any, home: Path, got: Release, kind: str) -> None:
@@ -231,7 +231,7 @@ class Downloads:
         lost = [(f, self.shelf.part(row.id, f["sha256"], kind)) for f in got.files if not self.shelf.has(home, f)]
         for f, part in lost:
             if not part.is_file() or part.stat().st_size < f["size"]:  # 没传完的留着，还能接着传
-                raise Bad(f"还缺 {f['name']}")
+                raise Bad(f"缺少文件 {f['name']}")
             self.shelf.finish(part, f["size"], f["sha256"])
         for f, part in lost:
             self.shelf.place(home, f, part)
@@ -268,7 +268,7 @@ class Downloads:
         have = {f["name"]: f["sha256"] for files in kept for f in files}
         for f in got.files:
             if have.get(f["name"], f["sha256"]) != f["sha256"]:
-                raise Bad(f"{f['name']} 和留着的旧版同名，内容却不一样，文件名里要带版本号")
+                raise Bad(f"{f['name']} 与已保留的旧版本文件同名但内容不同，请在文件名中加入版本号")
 
     def _extra(self, db: Any, row: Any) -> tuple[list, list]:
         """全部版本，和其中该清掉的。没定过留几版就都留着，对外的那一版什么时候都不清。"""
@@ -300,7 +300,7 @@ class Downloads:
 
         seen 是站长在页面上看到会删的那几版。要删的比看到的多，就一版都不删，设置也不改。要占着 locked()，自己提交。"""
         if project and not db.execute(select(channel.c.id).where(channel.c.project == project)).first():
-            raise Refuse("没有这个项目", 404)
+            raise Refuse("软件不存在", 404)
         db.execute(delete(keep).where(keep.c.project == project))
         if versions is not None:
             db.execute(insert(keep).values(project=project, versions=versions))
@@ -308,7 +308,7 @@ class Downloads:
         gone = {c.id: [v.id for v in self._extra(db, c)[1]] for c in rows}
         if not {v for some in gone.values() for v in some} <= {*seen}:
             db.rollback()
-            raise Refuse("刚来了新版，要删的和你看到的不一样，再看一眼", 409)
+            raise Refuse("刚收到新版本，待删除列表已变化，请重新确认", 409)
         db.commit()
         for c in rows:
             if gone[c.id]:
@@ -324,10 +324,10 @@ class Downloads:
         with self.shelf.locked():
             want = self._version(db, id)
             if want is None:
-                raise Refuse("没有这一版了", 404)
+                raise Refuse("版本不存在", 404)
             row = self._channel(db, want.channel)
             if row.current == id:
-                raise Refuse("对外的就是这一版，先换成别的再删", 409)
+                raise Refuse("这是当前版本，请先切换到其他版本再删除", 409)
             try:
                 self._sealed(row)
                 db.execute(delete(version).where(version.c.id == id))
@@ -364,7 +364,7 @@ class Downloads:
 
     def verify(self, row: Any, signed: bytes) -> Release:
         if not row.keys:
-            raise Refuse("没有签名的渠道只收推送", 409)
+            raise Refuse("未签名的渠道只接收推送", 409)
         self._sealed(row)
         return open_signed(signed, row.name, row.keys)
 
@@ -374,7 +374,7 @@ class Downloads:
         try:
             got = self.verify(row, signed)
             if db.execute(select(version.c.id).where(version.c.channel == id, version.c.version == got.version, version.c.ready)).first():
-                raise Refuse(f"{got.version} 已经在了，直接换成它就行", 409)
+                raise Refuse(f"{got.version} 已存在，请直接切换到该版本", 409)
             return self._wait(db, row, got, "hand")
         except (Bad, Later) as e:
             raise Refuse(str(e)) from None
@@ -406,7 +406,7 @@ class Downloads:
         row = self._version(db, id)
         file = next((f for f in row.files if f["sha256"] == sha256), None) if row and not row.ready else None
         if file is None:
-            raise Refuse("清单里没有这个文件", 404)
+            raise Refuse("清单中没有此文件", 404)
         return row, file
 
     def put(self, db: Any, id: int, sha256: str, at: int, data: bytes) -> int:
@@ -420,7 +420,7 @@ class Downloads:
                 part.unlink()
                 have = 0
             if not data or at != have or have + len(data) > size:
-                raise Refuse("传乱了，再传一次", 409)
+                raise Refuse("上传顺序错误，请重新上传", 409)
             try:
                 self.shelf.room(len(data), self.limit())
             except Later as e:
@@ -440,10 +440,10 @@ class Downloads:
         with self.shelf.locked():
             want = self._version(db, id)
             if want is None:
-                raise Refuse("没有这一版了", 404)
+                raise Refuse("版本不存在", 404)
             row = self._channel(db, want.channel)
             if not row.open:
-                raise Refuse("渠道关着，先打开", 409)
+                raise Refuse("渠道已停用，请先启用", 409)
             home, now = self.shelf.move(row.project, row.name, True), self._version(db, row.current)
             try:
                 self._sealed(row)
@@ -472,7 +472,7 @@ class Downloads:
         """发一把凭据，只在这时看得到全文。"""
         have = db.scalars(select(channel.c.name).where(channel.c.project == project, channel.c.name.in_(names))).all()
         if not names or {*have} != {*names}:
-            raise Refuse("没有这个渠道", 404)
+            raise Refuse("渠道不存在", 404)
         text = "dl_" + secrets.token_urlsafe(32)
         db.execute(insert(token).values(project=project, names=sorted({*names}), hash=self._hash(text), tail=text[-4:], at=self.time()))
         return text
@@ -480,7 +480,7 @@ class Downloads:
     def take_back(self, db: Any, id: int) -> str:
         row = db.execute(select(token).where(token.c.id == id)).one_or_none()
         if row is None:
-            raise Refuse("没有这把凭据", 404)
+            raise Refuse("凭据不存在", 404)
         db.execute(delete(token).where(token.c.id == id))
         for c in self._allowed(db, row).values():  # 它传到一半的也不要了，不占别人的地方
             db.execute(delete(version).where(version.c.channel == c.id, version.c.ready.is_(False), version.c.by == "push"))
@@ -496,7 +496,7 @@ class Downloads:
         kind, _, text = header.partition(" ")
         row = db.execute(select(token).where(token.c.hash == self._hash(text))).one_or_none() if kind.lower() == "bearer" and text else None
         if row is None:
-            raise Refuse("凭据不对，或者已经作废", 401)
+            raise Refuse("凭据无效或已吊销", 401)
         return row
 
     def _allowed(self, db: Any, who: Any) -> dict[str, Any]:
@@ -507,9 +507,9 @@ class Downloads:
         """推送的一版：先交清单，返回要传哪些。已经有了、比现在旧的，不用传。不提交。"""
         row = self._allowed(db, who).get(name)
         if row is None:
-            raise Refuse("这把凭据管不到这个渠道", 403)
+            raise Refuse("此凭据无权访问该渠道", 403)
         if not row.open:
-            raise Refuse("渠道关着", 409)
+            raise Refuse("渠道已停用", 409)
         db.execute(update(token).where(token.c.id == who.id).values(used=self.time()))
         try:
             if row.keys:
@@ -530,7 +530,7 @@ class Downloads:
         want = self._version(db, id)
         row = next((c for c in self._allowed(db, who).values() if want and c.id == want.channel), None)
         if row is None or want.by != "push":
-            raise Refuse("没有这一版，重新推一次", 404)
+            raise Refuse("版本不存在，请重新推送", 404)
         return row, want
 
     def push_part(self, db: Any, who: Any, id: int, sha256: str, at: int, data: bytes) -> int:
@@ -548,12 +548,12 @@ class Downloads:
         if want.ready and row.current == want.id:  # 上次的回信丢了，又问一遍
             return want.version
         if want.ready:
-            raise Refuse("现在对外的已经换过了，没有换", 409)
+            raise Refuse("当前版本已变更，未执行切换", 409)
         try:
             self._sealed(row)
             got = self._told(row, want)
             if not self._new(db, row, got) or not self._publish(db, row, got, "push", id):
-                raise Refuse("现在对外的已经换过了，没有换", 409)
+                raise Refuse("当前版本已变更，未执行切换", 409)
         except Bad as e:
             raise Refuse(str(e), 409) from None
         db.execute(delete(version).where(version.c.id == id, version.c.ready.is_(False)))
@@ -577,7 +577,7 @@ class Downloads:
                     break
         except OSError as e:
             db.rollback()
-            self.unread = f"读不到网站的访问日志：{type(e).__name__}"
+            self.unread = f"无法读取网站访问日志：{type(e).__name__}"
         db.execute(delete(count).where(count.c.day < (self.host.now().date() - timedelta(days=730)).isoformat()))
         db.commit()
 
@@ -612,10 +612,10 @@ class Downloads:
         out = ({"downloads log": self.unread} if self.unread else {}) | self.lines.bad(db)
         biggest = max((sum(f["size"] for f in files) for files in db.scalars(select(version.c.files).where(version.c.ready))), default=0)
         if (left := self.shelf.left(self.limit())) < max(self.limit() // 10, biggest):
-            out["downloads space"] = f"安装包快放满了，只剩 {max(left, 0) >> 20} MB，放不下就不收新版。去“软件”页删旧版、改少留几版，或者把上限调大"
+            out["downloads space"] = f"软件存储空间不足，剩余 {max(left, 0) >> 20} MB，空间用尽后不再接收新版本。请到“软件”页删除旧版本、减少保留数量，或提高容量上限"
         for c in db.execute(select(channel).where(channel.c.problem != "", channel.c.open)):
             if c.urgent or c.since and c.since < self.time() - QUIET:
-                out[f"downloads {c.project}/{c.name}"] = f"{c.project} 的 {c.name} 没能换新版：{c.problem}"
+                out[f"downloads {c.project}/{c.name}"] = f"{c.project} 的 {c.name} 更新失败：{c.problem}"
         return out
 
     def look(self, db: Any) -> dict:

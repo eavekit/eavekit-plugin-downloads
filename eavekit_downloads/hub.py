@@ -78,7 +78,7 @@ class _Outside(urllib.request.HTTPSHandler):
 
 class _Stay(urllib.request.HTTPRedirectHandler):
     def __init__(self, ok: Callable[[str], bool], why: Exception | None = None) -> None:
-        self.ok, self.why = ok, why or Later("被转到了别的网站")
+        self.ok, self.why = ok, why or Later("被重定向到其他网站")
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not self.ok(newurl):
@@ -98,25 +98,25 @@ class Hub:
     def _ask(self, url: str, mirrors: list[str], start: int = 0):
         ok = lambda to: self._ok(to, mirrors)
         if not ok(url):
-            raise Later("镜像地址要以 https:// 开头")
+            raise Later("镜像地址必须以 https:// 开头")
         # 安装包不能被压缩，不然大小对不上
         request = urllib.request.Request(url, headers={"User-Agent": "eavekit-downloads", "Accept-Encoding": "identity", **({"Range": f"bytes={start}-"} if start else {})})
         try:
             return urllib.request.build_opener(_Stay(ok)).open(request, timeout=30)
         except urllib.error.HTTPError as e:
             e.close()
-            raise Later("没有这个文件" if e.code == 404 else f"对方回了 {e.code}") from None
+            raise Later("文件不存在" if e.code == 404 else f"服务器返回 {e.code}") from None
         except (OSError, ValueError, http.client.HTTPException) as e:
-            raise Later(f"连不上：{type(e).__name__}") from None
+            raise Later(f"连接失败：{type(e).__name__}") from None
 
     def small(self, url: str, mirrors: list[str]) -> bytes:
         try:
             with self._ask(url, mirrors) as res:
                 data = res.read(SMALL + 1)
         except (OSError, http.client.HTTPException) as e:
-            raise Later(f"下到一半断了：{type(e).__name__}") from None
+            raise Later(f"下载中断：{type(e).__name__}") from None
         if len(data) > SMALL:
-            raise Bad("清单太大了")
+            raise Bad("清单过大")
         return data
 
     def sample(self, url: str, sha256: str) -> dict:
@@ -135,19 +135,19 @@ class Hub:
                 if time.monotonic() - begin > TEST:
                     raise TimeoutError
         except Inside:
-            return out | {"wrong": "只能连外面的 https 网站"}
+            return out | {"wrong": "仅支持公网 https 网站"}
         except urllib.error.HTTPError as e:
             e.close()
-            return out | {"wrong": "没有这个文件" if e.code == 404 else f"对方回了 {e.code}"}
+            return out | {"wrong": "文件不存在" if e.code == 404 else f"服务器返回 {e.code}"}
         except (OSError, ValueError, http.client.HTTPException) as e:
             why = getattr(e, "reason", e)
             if isinstance(why, Inside):
-                return out | {"wrong": "只能连外面的 https 网站"}
+                return out | {"wrong": "仅支持公网 https 网站"}
             if isinstance(why, TimeoutError) or time.monotonic() - begin > TEST:  # 到点被断开的也算
-                return out | {"wrong": f"{TEST} 秒没下完 {HEAD >> 10} KB" if out["ms"] else f"{TEST} 秒没回话"}
-            return out | {"wrong": f"连不上：{type(why).__name__}"}
+                return out | {"wrong": f"{TEST} 秒内未下载完 {HEAD >> 10} KB" if out["ms"] else f"{TEST} 秒内无响应"}
+            return out | {"wrong": f"连接失败：{type(why).__name__}"}
         out |= {"speed": round(len(body) / max(time.monotonic() - begin, 0.001)), "sha256": hashlib.sha256(body).hexdigest()}
-        return out | {"wrong": "给的内容不对" if not body or (sha256 and out["sha256"] != sha256) else ""}
+        return out | {"wrong": "内容校验失败" if not body or (sha256 and out["sha256"] != sha256) else ""}
 
     def opener(self) -> urllib.request.OpenerDirector:
         """站长随手填的地址用它：不走代理，跳转也只跟外面的 https，解析到内网的不连。"""
@@ -173,11 +173,11 @@ class Hub:
                         go_on(have)
                         took = time.monotonic() - begin
                         if took > self.patience and have - first < took * SLOW:
-                            raise Later("太慢了")
+                            raise Later("下载速度过慢")
         except (OSError, http.client.HTTPException) as e:
-            raise Later(f"下到一半断了：{type(e).__name__}") from None
+            raise Later(f"下载中断：{type(e).__name__}") from None
         if have < size:
-            raise Later("下到一半断了")
+            raise Later("下载中断")
 
     def base(self, repo: str, follow: str, place: str) -> str:
         """这个渠道的文件都在哪个地址下面。"""
