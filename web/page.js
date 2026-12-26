@@ -1,5 +1,5 @@
 // 现成的软件下载页，在后台安装时由插件管理加载。站点也可以不用它，照 index.js 自己写
-import { h, reactive } from 'vue'
+import { h, onErrorCaptured, reactive, ref } from 'vue'
 import { createDownloads, downloadsPlugin, size } from './index.js'
 import { LINES, lines } from './lines.js'
 import { ago, inZone, page, stamp } from './parts.js'
@@ -8,7 +8,17 @@ const BY = { push: '推来的', pull: '拉来的', hand: '手动传的' }
 const FOLLOW = { none: '只收推送', latest: '推送，另外拉最新的正式版', branch: '推送，另外拉一个分支' }
 const EMPTY = { project: '', name: '', follow: 'none', repo: '', place: '', keys: '' }
 
-export const createPage = host => {
+// 别的插件的一栏。它画不出来时只坏这一栏
+const Part = {
+  props: ['of', 'app'],
+  setup(props) {
+    const broken = ref(false)
+    onErrorCaptured(e => { console.error(e); broken.value = true; return false })
+    return () => broken.value ? h('p', { class: 'bad', role: 'alert' }, ['这一栏没打开 ', h('button', { type: 'button', onClick: () => { broken.value = false } }, '再试')]) : h(props.of, { app: props.app })
+  }
+}
+
+export const createPage = (host, parts = () => []) => {
   inZone(host)
   const d = createDownloads(host, { reactive }), { s } = d, can = () => host.can('downloads:manage')
   let picked = []
@@ -18,10 +28,10 @@ export const createPage = host => {
     return h('form', { class: 'box', onSubmit: e => {
       e.preventDefault()
       const { old: _, keys, ...rest } = f
-      k.run(async () => { await d.save({ ...rest, keys: keys.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean) }); k.s.form = null; k.say(old ? '换好了' : '加上了') })
+      k.run(async () => { await d.save({ ...rest, keys: keys.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean) }); go(k, rest.project); k.say(old ? '换好了' : '加上了') })
     } }, [
-      h('h3', old ? `${f.project} 的 ${f.name}` : '加一个渠道'),
-      !old && h('div', { class: 'two' }, [k.field('项目，小写字母、数字和横线', { ...put('project'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'dawn-tick' }), k.field('渠道', { ...put('name'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'release' })]),
+      h('h3', old ? `${f.project} 的 ${f.name}` : k.s.app ? '加一个渠道' : '加一个软件'),
+      !old && h('div', { class: 'two' }, [!k.s.app && k.field('名字，小写字母、数字和横线', { ...put('project'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'dawn-tick' }), k.field('渠道', { ...put('name'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'release' })]),
       k.field('公钥，几把就空一行隔开。没有签名的不填', { ...put('keys'), placeholder: '-----BEGIN PUBLIC KEY-----' }, 'textarea'),
       k.field('新版从哪来', { value: f.follow, onChange: e => { f.follow = e.target.value } }, 'select', Object.entries(FOLLOW).map(([v, t]) => h('option', { value: v }, t))),
       f.follow !== 'none' && h('div', { class: 'two' }, [k.field('GitHub 仓库', { ...put('repo'), required: true, placeholder: '所有者/仓库' }), f.follow === 'branch' && k.field('分支', { ...put('place'), required: true })]),
@@ -79,7 +89,7 @@ export const createPage = host => {
     const g = k.s.give, channels = projects.find(([p]) => p === g.project)?.[1] || []
     return h('div', { class: 'box' }, [
       h('h3', '发一把推送凭据'),
-      k.field('项目', { value: g.project, onChange: e => { Object.assign(g, { project: e.target.value, names: [] }) } }, 'select', projects.map(([p]) => h('option', { value: p }, p))),
+      k.field('软件', { value: g.project, onChange: e => { Object.assign(g, { project: e.target.value, names: [] }) } }, 'select', projects.map(([p]) => h('option', { value: p }, p))),
       h('div', channels.map(c => h('label', { class: 'tick', key: c.id }, [h('input', { type: 'checkbox', checked: g.names.includes(c.name), onChange: e => { g.names = e.target.checked ? [...g.names, c.name] : g.names.filter(n => n !== c.name) } }), h('span', c.name)]))),
       h('div', { class: 'acts' }, [
         k.main('发', async () => { k.s.token = await d.give(g.project, g.names); k.s.give = null; await d.load() }, { disabled: !g.names.length }),
@@ -89,11 +99,11 @@ export const createPage = host => {
   }
 
   const tokens = (k, projects) => [
-    h('h3', ['推送凭据', !k.s.give && k.button('发一把', () => { k.s.give = { project: projects[0][0], names: [] }; k.s.token = '' })]),
+    !k.s.give && projects.length > 0 && h('div', { class: 'acts' }, [k.button('发一把', () => { k.s.give = { project: projects[0][0], names: [] }; k.s.token = '' })]),
     k.s.give && giving(k, projects),
     k.s.token && h('div', { class: 'box' }, [h('p', '只显示这一次，存进项目仓库的 Secrets'), h('code', k.s.token), h('div', { class: 'acts' }, [navigator.clipboard && k.act('复制', async () => { await navigator.clipboard.writeText(k.s.token); k.say('复制好了') }), k.button('收起', () => { k.s.token = '' })])]),
     s.box.tokens.length ? h('ul', s.box.tokens.map(t => k.row(t.id, `${t.project}：${t.names.join('、')}`, `末尾 ${t.tail}，${stamp(t.at).slice(0, 10)} 发的，${t.used ? `${ago(t.used)}用过` : '还没用过'}`,
-      [k.sure(`tok${t.id}`, '作废', '作废后马上不能推', '作废', async () => { await d.takeBack(t.id); k.say('作废了') })]))) : !k.s.give && k.none('还没有发过')
+      [k.sure(`tok${t.id}`, '作废', '作废后马上不能推', '作废', async () => { await d.takeBack(t.id); k.say('作废了') })]))) : !k.s.give && k.none(projects.length ? '还没有发过' : '先加一个软件')
   ]
 
   // 旧版本留几版。总的一直摆着，单个项目的点开才有。会删的先列出来，按了才删
@@ -120,25 +130,74 @@ export const createPage = host => {
   }
   const said = project => { const { versions, own } = d.kept(project); return own ? versions ? `留 ${versions} 版` : '全部留着' : '留几版' }
 
-  return page('downloads', '软件下载', {
-    state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'packs', keep: {}, keeping: '', ...LINES }, load: () => d.load(), fresh: true, every: 20000,
-    view: k => {
-      const projects = d.projects(), tabs = k.tabs(k.s.tab, [['packs', '安装包'], ['lines', '线路']], to => { k.s.tab = to })
-      if (k.s.tab === 'lines') return [tabs, ...lines(k, d, can())]
-      return [
-        tabs,
-        h('p', [`占了 ${size(s.box.used)}，还能放 ${size(s.box.left)}`, h('br'), h('small', '放不下时不收新版')]),
-        can() && keeper(k, ''),
-        can() && !k.s.form && h('div', { class: 'acts' }, [
-          k.button('加一个渠道', () => { Object.assign(k.s, { form: { ...EMPTY }, hand: 0 }) }),
-          projects.length > 0 && k.act('看有没有新版', async () => { await d.fetch(); k.say('去看了，有新的会自己换上') })
+  // 别的插件给的几栏，站点用 parts 传进来。画的时候才问，坏了的当没有
+  const ask = (go, other) => { try { return go() ?? other } catch (e) { console.error(e); return other } }
+  const others = () => [ask(parts, [])].flat().filter(x => ask(() => typeof x.value.title === 'string' && !!x.value.component, false) && ask(() => x.value.can?.(), true))
+  const plain = x => typeof x === 'string' || typeof x === 'number' // 只收文字和数字，别的画出来会弄空整页
+  const badge = (value, name) => { const got = ask(() => value.badge?.(name), ''); return plain(got) && got ? String(got) : '' } // 0 条就不写
+  const go = (k, app, part = '') => { Object.assign(k.s, { app, part, form: null, hand: 0, keeping: false, ask: '' }); if (app) k.s.was = app }
+  const land = on => on ? { onVnodeMounted: v => v.el.focus() } : {} // 换了一页，读屏和滚动都跟过来
+
+  const app = (k, [name, channels], more) => {
+    const wrong = channels.filter(c => c.problem).length
+    return h('li', { key: name }, [
+      h('button', { type: 'button', class: 'go', disabled: k.s.busy, ...land(k.s.was === name), onClick: () => { k.say(''); go(k, name) } }, [
+        h('span', { class: 'what' }, [
+          h('b', name),
+          h('small', channels.length ? channels.map(c => `${c.name} ${d.now(c)?.version || '还没有'}${c.open ? '' : '，关着'}`).join('；') : '还没有渠道'),
+          wrong > 0 && h('small', { class: 'bad' }, `${wrong} 个渠道没换成`)
         ]),
-        k.s.form && source(k),
-        projects.length ? projects.map(([name, channels]) => h('section', { key: name }, [h('h3', [name, can() && k.button(said(name), () => { k.s.keeping = k.s.keeping === name ? '' : name; delete k.s.keep[name] }, { 'aria-label': `${name} 的旧版本${said(name)}`, 'aria-expanded': k.s.keeping === name })]), k.s.keeping === name && can() && keeper(k, name, () => { k.s.keeping = '' }), h('ul', channels.map(c => row(k, c)))])) : !k.s.form && k.none('还没有软件'),
-        can() && projects.length > 0 && tokens(k, projects)
+        more.map(({ plugin, value }) => { const text = badge(value, name); return text ? h('span', { class: 'badge', key: plugin }, `${value.title} ${text}`) : null })
+      ])
+    ])
+  }
+
+  const list = (k, more) => {
+    const apps = d.apps(more.map(({ value }) => [ask(() => value.apps?.(), [])].flat().filter(x => x && typeof x === 'string')))
+    return [
+      h('p', [`占了 ${size(s.box.used)}，还能放 ${size(s.box.left)}`, h('br'), h('small', '放不下时不收新版')]),
+      can() && keeper(k, ''),
+      can() && !k.s.form && h('div', { class: 'acts' }, [
+        k.button('加一个软件', () => { k.s.form = { ...EMPTY } }),
+        s.box.channels.length > 0 && k.act('看有没有新版', async () => { await d.fetch(); k.say('去看了，有新的会自己换上') })
+      ]),
+      k.s.form && source(k),
+      apps.length ? h('ul', { class: 'apps' }, apps.map(x => app(k, x, more))) : !k.s.form && k.none('还没有软件')
+    ]
+  }
+
+  const packs = (k, name, channels) => [
+    can() && !k.s.form && h('div', { class: 'acts' }, [
+      k.button('加一个渠道', () => { Object.assign(k.s, { form: { ...EMPTY, project: name }, hand: 0 }) }),
+      channels.length > 0 && k.button(said(name), () => { k.s.keeping = !k.s.keeping; delete k.s.keep[name] }, { 'aria-label': `${name} 的旧版本${said(name)}`, 'aria-expanded': k.s.keeping })
+    ]),
+    k.s.keeping && can() && channels.length > 0 && keeper(k, name, () => { k.s.keeping = false }),
+    k.s.form && source(k),
+    channels.length ? h('ul', channels.map(c => row(k, c))) : !k.s.form && k.none('还没有渠道')
+  ]
+
+  const one = (k, name, more) => {
+    const part = more.find(x => x.plugin === k.s.part)
+    return [
+      h('h3', { key: name, class: 'app' }, [h('span', { tabindex: -1, ...land(true) }, name), k.button('全部软件', () => go(k, ''))]),
+      more.length > 0 && k.tabs(part ? part.plugin : '', [['', '版本'], ...more.map(({ plugin, value }) => [plugin, [value.title, badge(value, name)].filter(Boolean).join(' ')])], to => { k.say(''); go(k, name, to) }),
+      part ? h(Part, { key: `${part.plugin} ${name}`, of: part.value.component, app: name }) : packs(k, name, d.projects().find(([p]) => p === name)?.[1] || [])
+    ]
+  }
+
+  return page('downloads', '软件', {
+    state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'apps', app: '', part: '', was: '', keep: {}, keeping: false, ...LINES }, load: () => d.load(), fresh: true, every: 20000,
+    view: k => {
+      const more = others()
+      if (k.s.app) return one(k, k.s.app, more)
+      const tab = k.s.tab === 'tokens' && !can() ? 'apps' : k.s.tab
+      return [
+        k.tabs(tab, [['apps', '软件'], ['lines', '线路'], can() && ['tokens', '推送凭据']].filter(Boolean), to => { k.s.was = ''; k.s.form = null; k.s.tab = to }),
+        tab === 'lines' ? lines(k, d, can()) : tab === 'tokens' ? tokens(k, d.projects()) : list(k, more)
       ]
     }
   })
 }
 
-export default host => downloadsPlugin({ blocks: [{ id: 'all', path: '/downloads', title: '软件下载', component: createPage(host), fits: ['page'] }] })
+/** parts 由站点传，返回别的插件放进 downloads.app 的几栏：[{ plugin, value: { title, component, can, apps, badge } }]，不传就只有“版本” */
+export default (host, parts = () => []) => downloadsPlugin({ blocks: [{ id: 'all', path: '/downloads', title: '软件', component: createPage(host, parts), fits: ['page'] }] })

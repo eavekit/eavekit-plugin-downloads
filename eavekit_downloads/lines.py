@@ -165,7 +165,7 @@ class Lines:
         """以前通、后来连着几天不通的，给告警；内容不对的，没通过也告警。从服务器一直连不上的不算，用户那边可能是好的。"""
         row, early = self._row(db), self.it.time() - PATIENCE
         checks = row.checks if row else {}
-        return {f"downloads line {key}": f"{s['name']} 的镜像 {m['name']} 三天没通了，去“下载”页停掉或者换一个：{c['wrong']}"
+        return {f"downloads line {key}": f"{s['name']} 的镜像 {m['name']} 三天没通了，去“软件”页停掉或者换一个：{c['wrong']}"
                 for key, s, m, *_ in self._all(self._now(db)[2]) if m and m["open"] and s["open"] and (c := checks.get(key)) and c["since"] and c["since"] < early
                 and (c.get("good") or "内容" in c["wrong"])}
 

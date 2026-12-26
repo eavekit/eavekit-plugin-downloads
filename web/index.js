@@ -12,6 +12,8 @@ export const size = n => n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1
 export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
   const s = reactive({ box: null, sent: null, here: '/downloads/lines/here' })
   const post = async (path, body) => { s.box = await api.post('/downloads' + path, body) }
+  /** 按项目分开：[[项目, 渠道们]] */
+  const projects = () => { const out = new Map(); for (const c of s.box?.channels || []) out.set(c.project, [...out.get(c.project) || [], c]); return [...out] }
   return {
     s,
     /** 线路清单整份存。改的人先 lines() 拿一份能随便改的，version 是开始改的时候看到的那一版，别处先改过就回 409 */
@@ -31,8 +33,9 @@ export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
     },
     drop: id => post(`/versions/${id}/remove`),
     load: async () => { s.box = await api.get('/downloads') },
-    /** 按项目分开：[[项目, 渠道们]] */
-    projects: () => { const out = new Map(); for (const c of s.box?.channels || []) out.set(c.project, [...out.get(c.project) || [], c]); return [...out] },
+    projects,
+    /** 有哪些软件：[[名字, 渠道们]]。more 是别的插件里的几串名字，和这里同名的算一个，这里没有的排在后面 */
+    apps: (more = []) => { const mine = projects(), known = mine.map(([p]) => p); return [...mine, ...[...new Set(more.flat())].filter(p => !known.includes(p)).map(p => [p, []])] },
     now: c => c.versions.find(v => v.id === c.current),
     link: (c, name = '') => s.box.url && c.open ? `${s.box.url}/${c.project}/${c.name}/${name.split('/').map(encodeURIComponent).join('/')}` : '',
     save: source => post('/channels', source),

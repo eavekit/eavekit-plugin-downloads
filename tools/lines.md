@@ -4,7 +4,7 @@
 
 ## 取清单
 
-正式地址 `https://www.muyangplus.top/dl/lines.json`，站长在后台“下载”页的“线路”里维护。
+正式地址 `https://www.muyangplus.top/dl/lines.json`，站长在后台“软件”页的“线路”里维护。
 
 - 检查更新或下载之前取，6 小时内取过就不再取，超时 3 秒，只走 https。带上次的 ETag，没变回 304。
 - 取到的存一份在本地。刚取到的最先用；取不到，就在上次存的和程序内置的里挑 `version` 大的。读不懂的当没取到。

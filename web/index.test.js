@@ -3,12 +3,70 @@ import { register } from 'node:module'
 import { test } from 'node:test'
 
 // 检查时不装 eavekit-web，给最小的替身。认不认得由框架那边拿真的再查一遍
-const stub = 'data:text/javascript,' + encodeURIComponent('export const definePlugin = x => x; export const h = (tag, more, inside) => more && !Array.isArray(more) && typeof more === "object" ? { tag, more, inside } : { tag, more: {}, inside: more }; export const [reactive, watch, onMounted, onUnmounted] = []')
+const stub = 'data:text/javascript,' + encodeURIComponent('export const definePlugin = x => x; export const h = (tag, more, inside) => more && !Array.isArray(more) && typeof more === "object" ? { tag, more, inside } : { tag, more: {}, inside: more }; export const [reactive, watch, onMounted, onUnmounted, ref, onErrorCaptured] = [x => x, () => {}, f => globalThis.mounted = f, () => {}, value => ({ value }), f => globalThis.caught = f]')
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (name, at, next) => ['eavekit-web', 'vue'].includes(name) ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(name, at)`))
 const { createDownloads, downloadsPlugin, size } = await import('./index.js'), { LINES, lines } = await import('./lines.js')
 
 test('报名字、版本和菜单', () => {
   assert.deepEqual(downloadsPlugin(), { name: 'downloads', protocol: '0.1', blocks: [] })
+})
+// 整页也一样：把画出来的树摊平，按字找按钮
+const whole = async (parts, can = () => true) => {
+  globalThis.document = { styleSheets: [], querySelector: () => ({}), addEventListener() {} }
+  globalThis.setInterval = () => 0
+  const v = (id, version) => ({ id, version, at: 1, by: 'push', ready: true, size: 9, files: [] }), c = (id, project, name) => ({ id, project, name, open: true, current: id, versions: [v(id, `${id}.0`)], prints: [], follow: 'none', problem: '', refused: 0 })
+  const box = { url: '', used: 1, left: 9, keep: { '': 0 }, tokens: [], channels: [c(1, 'dawn', 'release'), c(2, 'dawn', 'beta'), c(3, 'ink', 'release')] }
+  const { default: make } = await import('./page.js')
+  const draw = make({ api: { get: async () => box, post: async () => box }, can }, parts).blocks[0].component.setup({}, {})
+  globalThis.mounted()
+  await new Promise(r => setTimeout(r, 5))
+  const all = (x = [draw()]) => [x].flat(9).filter(Boolean).flatMap(y => typeof y === 'object' ? [y, ...all(y.inside ?? [])] : [])
+  const text = x => [x].flat(9).filter(y => y || y === 0).map(y => typeof y === 'object' ? text(y.inside ?? []) : y).join('')
+  const buttons = () => all().filter(x => x.tag === 'button')
+  return { all, text: () => text(draw()), buttons: () => buttons().map(text), press: t => buttons().find(x => text(x).startsWith(t)).more.onClick() }
+}
+test('软件列表、一个软件一页，没有别的插件时不多出一栏', async () => {
+  const p = await whole()
+  assert.match(p.text(), /dawnrelease 1\.0；beta 2\.0/)
+  p.press('dawn')
+  assert.deepEqual([p.buttons().includes('版本'), p.text().includes('ink'), p.buttons().includes('全部软件')], [false, false, true])
+  p.press('加一个渠道')
+  assert.ok(!p.text().includes('名字，小写'))
+  p.press('全部软件')
+  p.press('加一个软件')
+  assert.ok(p.text().includes('名字，小写'))
+  const guest = await whole(undefined, () => false)
+  assert.ok(!guest.buttons().some(x => ['推送凭据', '加一个软件', '全部留着'].includes(x)))
+})
+test('别的插件放进来的一栏：名字合起来，没权限的不放，坏了的不连累这一页', async t => {
+  t.mock.method(console, 'error', () => {})
+  const boom = () => { throw new Error('坏了') }, component = { name: 'X' }
+  const p = await whole(() => [
+    { plugin: 'collect', value: { title: '收集', component, apps: () => ['syncoj', 'ink'], badge: a => a === 'ink' ? 2 : 0 } },
+    { plugin: 'hidden', value: { title: '看不到', component, can: () => false, apps: () => ['secret'] } },
+    { plugin: 'bad', value: { title: '坏的', component, apps: boom, badge: boom } }
+  ])
+  assert.deepEqual(['dawn', 'ink', 'syncoj', 'secret', '看不到'].map(x => p.text().split(x).length - 1), [1, 1, 1, 0, 0])
+  p.press('ink')
+  assert.deepEqual(['版本', '收集 2', '坏的'].map(x => p.buttons().includes(x)), [true, true, true])
+  p.press('收集')
+  const part = p.all().find(x => x.more.of)
+  assert.deepEqual([part.more.of, part.more.app, p.text().includes('release')], [component, 'ink', false])
+  const draw = part.tag.setup({ of: component, app: 'ink' })
+  assert.equal(draw().tag, component)
+  assert.equal(globalThis.caught(new Error('画不出来')), false)
+  assert.equal(draw().tag, 'p')
+  p.press('全部软件')
+  p.press('syncoj')
+  assert.match(p.text(), /还没有渠道/)
+  for (const [bad, title] of [[{ badge: () => Symbol('x') }, '乙'], [{ badge: () => Object.create(null) }, '乙'], [{ badge: () => 0 }, '乙'], [{ badge: async () => 1, apps: async () => ['x'] }, '乙'], [{ apps: () => [Symbol('x'), null, 3] }, '乙'], [null], [{ title: Symbol('x') }], [{ component: undefined }]]) {
+    const q = await whole(() => [{ plugin: 'bad', value: bad && { title: '乙', component, ...bad } }])
+    assert.ok(q.text().endsWith('ink' + 'release 3.0'), q.text())
+    q.press('ink')
+    assert.deepEqual(q.buttons().slice(1, title ? 3 : 2), title ? ['版本', title] : ['加一个渠道'])
+  }
+  const lone = await whole(boom)
+  assert.match(lone.text(), /dawn/)
 })
 test('大小写成人看的', () => {
   assert.deepEqual([500, 2048, 11276183, 2 ** 31].map(size), ['500 B', '2 KB', '10.8 MB', '2.0 GB'])

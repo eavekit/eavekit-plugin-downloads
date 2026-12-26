@@ -612,7 +612,7 @@ class Downloads:
         out = ({"downloads log": self.unread} if self.unread else {}) | self.lines.bad(db)
         biggest = max((sum(f["size"] for f in files) for files in db.scalars(select(version.c.files).where(version.c.ready))), default=0)
         if (left := self.shelf.left(self.limit())) < max(self.limit() // 10, biggest):
-            out["downloads space"] = f"安装包快放满了，只剩 {max(left, 0) >> 20} MB，放不下就不收新版。去“下载”页删旧版、改少留几版，或者把上限调大"
+            out["downloads space"] = f"安装包快放满了，只剩 {max(left, 0) >> 20} MB，放不下就不收新版。去“软件”页删旧版、改少留几版，或者把上限调大"
         for c in db.execute(select(channel).where(channel.c.problem != "", channel.c.open)):
             if c.urgent or c.since and c.since < self.time() - QUIET:
                 out[f"downloads {c.project}/{c.name}"] = f"{c.project} 的 {c.name} 没能换新版：{c.problem}"
