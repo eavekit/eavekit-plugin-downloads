@@ -72,7 +72,8 @@ def world(tmp_path, monkeypatch):
     site = testing.Site(tmp_path, ("storage", "step_up", "people"))
     site.clock = datetime(2026, 12, 25, 12, tzinfo=UTC)
     site.grants = {1: {"downloads:manage"}}
-    site.stored = {"downloads_url": "https://www.example.com/dl", "downloads_keep": 2, "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
+    site.stored = {"downloads_url": "https://www.example.com/dl", "downloads_clean": True, "downloads_keep": 2, "downloads_space": 2048,
+                   "downloads_mirrors": [], "downloads_log": ""}
     with testing.lab(tmp_path, Downloads(hub), provide={"vault": Vault()}, site=site) as lab:
         monkeypatch.setattr(lab.kit, "wake", lambda name: None)  # 测试里自己叫，不另开线程
         yield World(lab, hub, key)

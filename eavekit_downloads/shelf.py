@@ -91,6 +91,10 @@ class Shelf:
         if self.used() + size > limit:
             raise Later("超过了设置里的总大小，先不下")
 
+    def left(self, limit: int) -> int:
+        """还能放多少，上限和磁盘哪个先到算哪个。"""
+        return min(limit - self.used(), shutil.disk_usage(self.root).free - SPARE)
+
     def used(self) -> int:
         total = 0
         for path in self.root.rglob("*"):

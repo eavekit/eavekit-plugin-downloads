@@ -2,10 +2,12 @@
 
 import base64
 import binascii
-from typing import Literal
+import secrets
+from typing import Annotated, Literal
 
 from eavekit import Permission, Plugin, Refuse, Setting, Task, public
 from fastapi import APIRouter, Body, Header, Query, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import service, store
@@ -62,6 +64,47 @@ class Push(Strict):
     files: list[File] = Field([], max_length=40)
 
 
+CODE = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,79}$")  # 固定的代号，软件拿它记住选了哪条
+
+
+class Kind(Strict):
+    base: str = Field("", max_length=220)
+    sample: str = Field("", max_length=400)
+    sha256: str = Field("", pattern=r"^([0-9a-f]{64})?$")
+
+
+class Mirror(Strict):
+    id: str = CODE
+    name: str = Field(min_length=1, max_length=40)
+    open: bool = True
+    urls: dict[str, str] = Field(max_length=6)
+
+
+class Origin(Strict):
+    id: str = CODE
+    name: str = Field(min_length=1, max_length=40)
+    open: bool = True
+    kinds: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,19}$")], Kind] = Field(min_length=1, max_length=6)
+    mirrors: list[Mirror] = Field([], max_length=20)
+
+
+class Lines(Strict):
+    """version 是改之前看到的那一版。先后就是清单里的先后。"""
+
+    version: int
+    sources: list[Origin] = Field(max_length=30)
+
+
+class Try(Strict):
+    """mirror 是镜像的地址，空的是直连。key 写了就把结果记下来。"""
+
+    base: str = Field(max_length=220)
+    sample: str = Field(max_length=400)
+    sha256: str = Field("", pattern=r"^([0-9a-f]{64})?$")
+    mirror: str = Field("", max_length=220)
+    key: str = Field("", max_length=200)
+
+
 class Publish:
     """留给别的插件的接口，例如网盘：交清单，再一段段交文件。真正换上还要站长自己点，这里换不了。"""
 
@@ -80,7 +123,7 @@ class Downloads(Plugin):
     title = "软件下载"
     tags = ("网站", "文件")
     protocol = "0.1"
-    version = "0.1.0"
+    version = "0.2.0"
     project = "eavekit/eavekit-plugin-downloads"
     needs = ("storage", "step_up")
     uses = ("vault",)
@@ -92,12 +135,13 @@ class Downloads(Plugin):
     )
     settings = (
         Setting("downloads_url", "下载目录的网址", "", "例如 https://www.example.com/dl，页面上的链接用它"),
-        Setting("downloads_keep", "每个渠道留几版", 2, "多出来的旧版自动删", unit="版", least=2, most=10),
-        Setting("downloads_space", "一共最多占多少", 2048, "到了就不再取新的", unit="MB", least=100, most=102400),
+        Setting("downloads_clean", "自动清理旧版本", False, "关着就全部留下。打开以后，每个渠道只留下面这么多版，对外的那一版不会清"),
+        Setting("downloads_keep", "清理时每个渠道留几版", 10, "打开自动清理才管用", unit="版", least=2, most=100),
+        Setting("downloads_space", "一共最多占多少", 2048, "到了就不收新的，不会去删旧的", unit="MB", least=100, most=102400),
         Setting("downloads_mirrors", "拉取用的镜像", "", "几个用逗号隔开，写在 GitHub 地址前面的那种，例如 https://mirror.example/ 。空着就只连 GitHub", many=True, careful=True),
         Setting("downloads_log", "访问日志", "", "网站的访问日志，nginx 的 combined 写法。空着就不数下载次数"),
     )
-    tasks = (Task("看有没有新的安装包", "work", 30), Task("数下载次数", "tally", 10))
+    tasks = (Task("看有没有新的安装包", "work", 30), Task("数下载次数", "tally", 10), Task("试一试镜像还通不通", "check", 360))
     slots = {"monitor.checks": "checks"}
     large_bodies = (("POST", "/downloads/parts"), ("POST", "/downloads/push/part"))
 
@@ -119,6 +163,9 @@ class Downloads(Plugin):
 
     def tally(self, db):
         self.downloads.tally(db)
+
+    def check(self, db):
+        self.downloads.lines.check(db)
 
     def checks(self, db):
         return self.downloads.checks(db)
@@ -148,6 +195,39 @@ class Downloads(Plugin):
                 self.tell(db, f"软件下载{'多了' if new else '改了'} {what} 的来源")
                 db.commit()
             self.kit.wake("看有没有新的安装包")
+            return it.look(db)
+
+        @api.post("/lines")
+        def lines(body: Lines, request: Request, me=manage(), db=host.db()):
+            """换线路清单，马上对外生效"""
+            host.step_up(db, request, me, "改线路清单")
+            with it.shelf.locked():
+                it.lines.save(db, body.version, [s.model_dump() for s in body.sources])
+                host.audit(db, me, "downloads.lines")
+                db.commit()
+                it.lines.show(db)
+            return it.look(db)
+
+        @api.post("/lines/test")
+        def test(body: Try, me=manage(), db=host.db()):
+            """从服务器试一条线路：多久回话、多快、内容对不对。还没存的也能试"""
+            got = it.lines.test(db, body.base, body.sample, body.sha256, body.mirror)
+            if body.key:
+                it.lines.note(db, {body.key: got})
+            return got
+
+        @api.get("/lines/here", response_class=HTMLResponse)
+        def here(me=manage(), db=host.db()):
+            """在浏览器里打开的一页，从自己的网络测全部线路。关在沙盒里，碰不到后台"""
+            nonce = secrets.token_urlsafe(16)
+            rules = (f"sandbox allow-scripts; default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; connect-src https:; "
+                     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            return HTMLResponse(it.lines.here(db, nonce), headers={"Content-Security-Policy": rules, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+        @api.post("/tidy")
+        def tidy(me=manage(), db=host.db()):
+            """照设置马上清一遍旧版本，没开自动清理就什么都不删"""
+            it.tidy(db)
             return it.look(db)
 
         @api.post("/fetch")

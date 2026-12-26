@@ -1,0 +1,295 @@
+{
+ "version": 3,
+ "updated": "2026-12-25T17:40:00Z",
+ "sources": [
+  {
+   "id": "site",
+   "name": "官网",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "",
+     "sample": "",
+     "sha256": ""
+    }
+   },
+   "mirrors": []
+  },
+  {
+   "id": "github",
+   "name": "GitHub",
+   "open": true,
+   "kinds": {
+    "release": {
+     "base": "https://github.com/",
+     "sample": "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe",
+     "sha256": "180844493e7672a8c5be95a51a99973a4d55c82069e8ab68c2bee60bdc70308c"
+    },
+    "raw": {
+     "base": "https://raw.githubusercontent.com/",
+     "sample": "https://raw.githubusercontent.com/jqlang/jq/jq-1.7.1/tests/jq.test",
+     "sha256": "35aade216e95e78e63e77011fb4588856a5d04d6ac7be572ad382a3430d8b4d5"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "ghproxy.net",
+     "name": "ghproxy.net",
+     "open": true,
+     "urls": {
+      "release": "https://ghproxy.net/{url}",
+      "raw": "https://ghproxy.net/{url}"
+     }
+    },
+    {
+     "id": "gh-proxy.com",
+     "name": "gh-proxy.com",
+     "open": true,
+     "urls": {
+      "release": "https://gh-proxy.com/{url}",
+      "raw": "https://gh-proxy.com/{url}"
+     }
+    },
+    {
+     "id": "ghfast.top",
+     "name": "ghfast.top",
+     "open": true,
+     "urls": {
+      "release": "https://ghfast.top/{url}",
+      "raw": "https://ghfast.top/{url}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "npm",
+   "name": "npm",
+   "open": true,
+   "kinds": {
+    "package": {
+     "base": "https://registry.npmjs.org/",
+     "sample": "https://registry.npmjs.org/typescript/-/typescript-5.4.5.tgz",
+     "sha256": "359f612ca95c385e00e3769d6c22a14426764654e8c131c1595267043312e949"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "repo.huaweicloud.com",
+     "name": "华为云",
+     "open": true,
+     "urls": {
+      "package": "https://repo.huaweicloud.com/repository/npm/{path}"
+     }
+    },
+    {
+     "id": "mirrors.cloud.tencent.com",
+     "name": "腾讯云",
+     "open": true,
+     "urls": {
+      "package": "https://mirrors.cloud.tencent.com/npm/{path}"
+     }
+    },
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "open": true,
+     "urls": {
+      "package": "https://registry.npmmirror.com/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pypi",
+   "name": "PyPI",
+   "open": true,
+   "kinds": {
+    "index": {
+     "base": "https://pypi.org/simple/",
+     "sample": "https://pypi.org/simple/pip/",
+     "sha256": ""
+    },
+    "file": {
+     "base": "https://files.pythonhosted.org/packages/",
+     "sample": "https://files.pythonhosted.org/packages/94/59/6638090c25e9bc4ce0c42817b5a234e183872a1129735a9330c472cc2056/pip-24.0.tar.gz",
+     "sha256": "fa826aa653e31846dd51e961f7ec1d95064f629f235bdb5b5e1dcb6c3ec13704"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "mirrors.aliyun.com",
+     "name": "阿里云",
+     "open": true,
+     "urls": {
+      "index": "https://mirrors.aliyun.com/pypi/simple/{path}",
+      "file": "https://mirrors.aliyun.com/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "repo.huaweicloud.com",
+     "name": "华为云",
+     "open": true,
+     "urls": {
+      "index": "https://repo.huaweicloud.com/repository/pypi/simple/{path}",
+      "file": "https://repo.huaweicloud.com/repository/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "mirrors.cloud.tencent.com",
+     "name": "腾讯云",
+     "open": true,
+     "urls": {
+      "index": "https://mirrors.cloud.tencent.com/pypi/simple/{path}",
+      "file": "https://mirrors.cloud.tencent.com/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "pypi.tuna.tsinghua.edu.cn",
+     "name": "清华",
+     "open": true,
+     "urls": {
+      "index": "https://pypi.tuna.tsinghua.edu.cn/simple/{path}",
+      "file": "https://pypi.tuna.tsinghua.edu.cn/packages/{path}"
+     }
+    },
+    {
+     "id": "mirrors.ustc.edu.cn",
+     "name": "中科大",
+     "open": false,
+     "urls": {
+      "index": "https://mirrors.ustc.edu.cn/pypi/simple/{path}",
+      "file": "https://mirrors.ustc.edu.cn/pypi/packages/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pytorch",
+   "name": "PyTorch",
+   "open": true,
+   "kinds": {
+    "wheel": {
+     "base": "https://download.pytorch.org/whl/",
+     "sample": "https://download.pytorch.org/whl/cu121/torchvision-0.18.1%2Bcu121-cp311-cp311-win_amd64.whl",
+     "sha256": "21849747d37973a1f8fc043b60c8966061286a8908a02eef4ed7f7c04c35bce6"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "mirrors.aliyun.com",
+     "name": "阿里云",
+     "open": true,
+     "urls": {
+      "wheel": "https://mirrors.aliyun.com/pytorch-wheels/{path}"
+     }
+    },
+    {
+     "id": "mirror.sjtu.edu.cn",
+     "name": "上海交大",
+     "open": true,
+     "urls": {
+      "wheel": "https://mirror.sjtu.edu.cn/pytorch-wheels/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "huggingface",
+   "name": "Hugging Face",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "https://huggingface.co/",
+     "sample": "https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/vocab.json",
+     "sha256": "13f03c2de9bf4cae19fe86991e8598d329fc3975ec7312134af71e44039fb3b0"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "hf-mirror.com",
+     "name": "hf-mirror",
+     "open": true,
+     "urls": {
+      "file": "https://hf-mirror.com/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "python",
+   "name": "Python 安装包",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "https://www.python.org/ftp/python/",
+     "sample": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
+     "sha256": "f742dec0a3c8c19806f068a4a896304da49a124f33f651bf725a53bd1d742845"
+    }
+   },
+   "mirrors": [
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "open": true,
+     "urls": {
+      "file": "https://registry.npmmirror.com/-/binary/python/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "playwright",
+   "name": "Playwright",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "https://cdn.playwright.dev/dbazure/download/playwright/",
+     "sample": "https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1009/ffmpeg-win64.zip",
+     "sha256": "b544ada66598003a4f4ee891f28b7e805349fdef30fbb15b18cc3973f573beb3"
+    },
+    "builds": {
+     "base": "https://cdn.playwright.dev/builds/",
+     "sample": "https://cdn.playwright.dev/builds/cft/161.0.8219.4/win64/chrome-headless-shell-win64.zip",
+     "sha256": ""
+    }
+   },
+   "mirrors": [
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "open": true,
+     "urls": {
+      "file": "https://registry.npmmirror.com/-/binary/playwright/{path}",
+      "builds": "https://registry.npmmirror.com/-/binary/playwright/builds/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "modelscope",
+   "name": "魔搭",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "https://modelscope.cn/",
+     "sample": "",
+     "sha256": ""
+    }
+   },
+   "mirrors": []
+  },
+  {
+   "id": "android",
+   "name": "谷歌 adb",
+   "open": true,
+   "kinds": {
+    "file": {
+     "base": "https://dl.google.com/android/repository/",
+     "sample": "",
+     "sha256": ""
+    }
+   },
+   "mirrors": []
+  }
+ ]
+}

@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from . import manifest, reader
 from .hub import REPO, Hub
+from .lines import Lines
 from .manifest import Bad, Later, Release, newer, open_plain, open_signed, path_ok, print_of
 from .shelf import Shelf
 from .store import channel, count, mark, token, version
@@ -41,6 +42,7 @@ class Downloads:
         self.kit, self.host, self.hub = kit, kit.host, hub
         self.now: dict[int, tuple[int, int]] = {}  # 正在取的渠道：下了多少，一共多少
         self.stopping = False
+        self.lines = Lines(self, hub)
         self.unread = ""  # 访问日志读不到的原因
         self._shelf: Shelf | None = None
 
@@ -111,6 +113,9 @@ class Downloads:
     def work(self, db: Any) -> None:
         """每个渠道看一遍。一个不成不影响别的。"""
         self.shelf.sweep()
+        with self.shelf.locked():
+            self.lines.show(db)
+        db.rollback()
         old = db.scalars(select(version.c.id).where(version.c.ready.is_(False), version.c.at < self.time() - 86400_000)).all()
         if old:
             db.execute(delete(version).where(version.c.id.in_(old)))
@@ -141,6 +146,10 @@ class Downloads:
             db.execute(update(channel).where(channel.c.id == id, channel.c.seal == row.seal, channel.c.repo == row.repo).values(checked=self.time(), **told))
             db.commit()
 
+    def tidy(self, db: Any) -> None:
+        for id in db.scalars(select(channel.c.id)).all():
+            self._settle(db, id)
+
     def _whole(self, db: Any, row: Any) -> None:
         now, home = self._version(db, row.current), self.shelf.home(row.project, row.name)
         if row.follow == "none" and now and (lost := [f["name"] for f in now.files if not self.shelf.has(home, f)]):
@@ -151,7 +160,9 @@ class Downloads:
         self.host.release(db)
         with self.shelf.locked():
             row = db.execute(select(channel).where(channel.c.id == id)).one_or_none()
-            if row:
+            if row and self._extra(db, row)[1]:  # 刚打开自动清理，或者改少了
+                self._commit(db, id)
+            elif row:
                 self._show(db, row)
         db.rollback()
 
@@ -263,12 +274,16 @@ class Downloads:
             if have.get(f["name"], f["sha256"]) != f["sha256"]:
                 raise Bad(f"{f['name']} 和留着的旧版同名，内容却不一样，文件名里要带版本号")
 
+    def _extra(self, db: Any, row: Any) -> tuple[list, list]:
+        """全部版本，和其中该清掉的。没开自动清理就都留着，对外的那一版什么时候都不清。"""
+        kept = db.execute(select(version).where(version.c.channel == row.id, version.c.ready).order_by(version.c.at.desc(), version.c.id.desc())).all()
+        others = [v for v in kept if v.id != row.current]
+        return kept, others[max(int(self.host.setting("downloads_keep")), 2) - 1:] if self.host.setting("downloads_clean") else []
+
     def _commit(self, db: Any, id: int) -> None:
         """记下来，再换对外的清单，最后清掉多出来的旧版。要占着 locked()。"""
         row = db.execute(select(channel).where(channel.c.id == id)).one()
-        kept = db.execute(select(version).where(version.c.channel == id, version.c.ready).order_by(version.c.at.desc(), version.c.id.desc())).all()
-        others = [v for v in kept if v.id != row.current]
-        gone = others[max(int(self.host.setting("downloads_keep")), 2) - 1:]
+        kept, gone = self._extra(db, row)
         if gone:
             db.execute(delete(version).where(version.c.id.in_([v.id for v in gone])))
         db.commit()
@@ -546,7 +561,10 @@ class Downloads:
     # ---------------- 给人看 ----------------
 
     def checks(self, db: Any) -> dict[str, str]:
-        out = {"downloads log": self.unread} if self.unread else {}
+        out = ({"downloads log": self.unread} if self.unread else {}) | self.lines.bad(db)
+        biggest = max((sum(f["size"] for f in files) for files in db.scalars(select(version.c.files).where(version.c.ready))), default=0)
+        if (left := self.shelf.left(self.limit())) < max(self.limit() // 10, biggest):
+            out["downloads space"] = f"安装包快放满了，只剩 {max(left, 0) >> 20} MB，放不下就不收新版。去删旧版、打开自动清理，或者把上限调大"
         for c in db.execute(select(channel).where(channel.c.problem != "", channel.c.open)):
             if c.urgent or c.since and c.since < self.time() - QUIET:
                 out[f"downloads {c.project}/{c.name}"] = f"{c.project} 的 {c.name} 没能换新版：{c.problem}"
@@ -579,5 +597,6 @@ class Downloads:
             })
         tokens = [{"id": t.id, "project": t.project, "names": t.names, "tail": t.tail, "at": t.at, "used": t.used} for t in db.execute(select(token).order_by(token.c.id))]
         return {"url": self.host.setting("downloads_url").rstrip("/"), "counting": bool(self.host.setting("downloads_log")),
-                "used": self.shelf.used(), "limit": self.limit(), "channels": out, "tokens": tokens}
+                "used": self.shelf.used(), "limit": self.limit(), "left": max(self.shelf.left(self.limit()), 0),
+                "clean": self.host.setting("downloads_clean"), "keep": int(self.host.setting("downloads_keep")), "channels": out, "tokens": tokens, "lines": self.lines.look(db)}
 

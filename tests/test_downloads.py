@@ -634,6 +634,6 @@ def test_who(world):
 
 def test_works_without_optional_things(tmp_path):
     site = testing.Site(tmp_path, ("storage", "step_up"))
-    site.stored = {"downloads_url": "", "downloads_keep": 2, "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
+    site.stored = {"downloads_url": "", "downloads_clean": True, "downloads_keep": 2, "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
     with testing.lab(tmp_path, Downloads(), site=site) as lab:
         assert lab.client("downloads:read").get("/downloads").json()["channels"] == []

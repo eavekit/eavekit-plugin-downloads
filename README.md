@@ -11,6 +11,8 @@
 - 退回上一版点一下就行，退回以后不会又被旧的顶上来
 - 推不了的时候，在页面上手动换；也能让服务器自己从 GitHub 或镜像拉
 - 换来源、换公钥、发凭据、换版都要先验明正身，光改得了数据库也换不了来源
+- 给软件一份线路清单：GitHub、npm、PyPI 这些来源各有哪些镜像，在页面上增删改、测快慢，改了马上生效
+- 旧版本默认全部留着，要清理就打开开关，打开前列出会删哪几版
 - 网站忙的时候，软件自己改从 GitHub 下，不用管
 
 不做的：下载不经过后台，由网页服务直接发，限速和人数也归它管。不替软件签名，不收私钥。
@@ -62,23 +64,47 @@ python3 push.py --to https://admin.example.com/v1 --channel presets folder/ --fi
 
 软件从 `下载目录/项目/渠道/version.signed.json` 看有没有新版，自己验签名、核对校验值。连不上、404 或 429 就改从 GitHub 下。
 
+### 线路清单
+
+`下载目录/lines.json` 写着每个来源的原地址和镜像，软件更新时来读，自己挑最快的。来源是文件原本在哪，镜像替它转一手。自己的网站是单独的来源，没有镜像。
+
+```json
+{"schema": 1, "version": 3, "updated": "2026-12-25T00:00:00Z",
+ "sources": [{"id": "pypi", "name": "PyPI", "bases": {"index": "https://pypi.org/simple/"},
+              "mirrors": [{"id": "mirror.example", "name": "例子", "urls": {"index": "https://mirror.example/pypi/simple/{path}"}}]}],
+ "probe": {"bytes": 262144, "timeout_ms": 5000}}
+```
+
+`{url}` 换成整个原地址，`{path}` 换成原地址去掉 `bases` 里那段以后剩下的。一个来源可以有几种类型，镜像支持哪种就写哪种。停用的不写出来。`version` 每改一次加一。自带的来源和镜像在 `sources.json`，在页面上改过以后就以改过的为准。
+
+清单不签名：它只说从哪下，内容由软件自己核对。签它就得把私钥放在服务器上，能改清单的人也就拿得到私钥，多不出保护。
+
+页面上能测快慢。从服务器测的，代表服务器的网络；“从我这台设备测”另开一页，关在沙盒里，用浏览器自己的网络测，碰不到后台。不让浏览器读内容的网站，只看得到下完用了多久。
+
+Python 的项目把 [tools/lines.py](tools/lines.py) 抄进去就能用，规格写在 [tools/lines.md](tools/lines.md)，别的语言照它写，拿 [tools/lines_cases.json](tools/lines_cases.json) 对一遍。软件里要内置一份，发版前换成最新的：
+
+```bash
+python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.json
+```
+
 ## 依赖
 
 - 必须有的：`storage`，放安装包；`step_up`，换来源、换版之前重新验证。
 - 有就用的：`vault`，给来源和公钥盖印记，数据库被改了马上停下来并告诉站长，建议装上安全防护插件；`people`，来源改了、发了凭据时给能管的人发通知。
 - 给别人用的：`downloads.publish`，给网盘这样的插件把挑好的文件交过来。`offer(db, 渠道编号, version.signed.json 的内容)` 返回 `{id, version, files}`，`put(db, id, sha256, 从哪开始, 内容)` 返回收了多少。只能交，换上要站长自己点。
-- 往 `monitor.checks` 放了：签名不对、内容对不上、来源被改过、少了文件，马上报；拉不下来，过一天才报；访问日志读不到。
-- 会连的外部服务：只有选了拉取的渠道，会连 `github.com`、`raw.githubusercontent.com` 和 `downloads_mirrors` 里的镜像，连不上就停在现在这一版。镜像给的东西也要过签名，改不了内容。
-- 被仓库外面直接用到的：`tools/sign.py`、`tools/push.py`。
+- 往 `monitor.checks` 放了：签名不对、内容对不上、来源被改过、少了文件，马上报；拉不下来，过一天才报；以前能用的镜像连着三天不通，或者连着三天内容不对；安装包快放满了，马上报；访问日志读不到。
+- 会连的外部服务：只有选了拉取的渠道，会连 `github.com`、`raw.githubusercontent.com` 和 `downloads_mirrors` 里的镜像，连不上就停在现在这一版。镜像给的东西也要过签名，改不了内容。线路清单里开着的镜像，每 6 小时拿一个公开的文件各下一小段试试，不想连就停用。
+- 被仓库外面直接用到的：`tools/sign.py`、`tools/push.py`、`tools/lines.py`、`tools/lines_cases.json`。
 
 ## 设置
 
 | 键 | 名字 | 默认 | 说明 |
 |---|---|---|---|
 | `downloads_url` | 下载目录的网址 | 空 | 例如 `https://www.example.com/dl`，页面上的链接用它，数下载次数也按它的路径 |
-| `downloads_keep` | 每个渠道留几版 | 2 | 2 到 10，多出来的旧版自动删 |
-| `downloads_space` | 一共最多占多少 | 2048 | 单位 MB，100 到 102400，到了就不收新的。磁盘剩不到 1 GB 时也不收 |
-| `downloads_mirrors` | 拉取用的镜像 | 空 | 几个用逗号隔开，写在 GitHub 地址前面的那种。先走镜像，最后直接连。改它要重新验证 |
+| `downloads_clean` | 自动清理旧版本 | 关 | 关着就全部留下。打开以后每个渠道只留最新的几版，对外的那一版不会清 |
+| `downloads_keep` | 清理时每个渠道留几版 | 10 | 2 到 100，打开自动清理才管用 |
+| `downloads_space` | 一共最多占多少 | 2048 | 单位 MB，100 到 102400，到了就不收新的，不会去删旧的，快满时告警。磁盘剩不到 1 GB 时也不收 |
+| `downloads_mirrors` | 拉取用的镜像 | 空 | 服务器自己拉的时候用，和线路清单不相干。几个用逗号隔开，写在 GitHub 地址前面的那种。先走镜像，最后直接连。改它要重新验证 |
 | `downloads_log` | 访问日志 | 空 | nginx 的 `combined` 写法，后面多几栏也行。空着就不数下载次数 |
 
 ## 权限
@@ -101,6 +127,10 @@ python3 push.py --to https://admin.example.com/v1 --channel presets folder/ --fi
 | `POST /downloads/parts` | `downloads:manage` | 手动传一段，内容是 base64 |
 | `POST /downloads/versions/{id}/use` | `downloads:manage`，要重新验证 | 对外换成这一版，也用来退回 |
 | `POST /downloads/fetch` | `downloads:manage` | 马上去看有没有新的 |
+| `POST /downloads/lines` | `downloads:manage`，要重新验证 | 换线路清单，要带上改之前看到的 `version` |
+| `POST /downloads/lines/test` | `downloads:manage` | 从服务器试一条线路，只连外面的 https，内网的不连 |
+| `GET /downloads/lines/here` | `downloads:manage` | 一张网页，用浏览器自己的网络测全部线路 |
+| `POST /downloads/tidy` | `downloads:manage` | 照设置马上清一遍旧版本 |
 | `POST /downloads/tokens` | `downloads:manage`，要重新验证 | 发一把推送凭据，全文只返回这一次 |
 | `POST /downloads/tokens/{id}/remove` | `downloads:manage` | 作废一把凭据 |
 | `POST /downloads/push` | 推送凭据 | 推一版，先交清单，返回要传哪些。已经有了、比现在旧的，`id` 是 0 |
@@ -118,6 +148,7 @@ python3 push.py --to https://admin.example.com/v1 --channel presets folder/ --fi
 | `downloads_version` | 留着的每一版的清单和文件名单 | 没有 |
 | `downloads_token` | 推送凭据的哈希和末四位，管哪些渠道 | 没有 |
 | `downloads_count` | 每天每个文件发了多少字节、几次因为太忙没让下，留两年 | 没有，不记是谁下的 |
+| `downloads_line` | 改过的线路清单，和每个镜像上次试的结果 | 没有 |
 | `downloads_mark` | 访问日志读到哪了 | 没有 |
 
 下载次数是发出去的字节除以文件大小。分几段下、下到一半断了都算得对，所以是“相当于下完了几次”。
@@ -126,9 +157,18 @@ python3 push.py --to https://admin.example.com/v1 --channel presets folder/ --fi
 
 去掉插件后，表和文件都在，网页服务照样发已经公开的那一版。重新装上接着用。备份只有表，安装包不在里面：换服务器以后，每个渠道再推一次。
 
-不再要了，先在页面上删掉每个渠道，再删这五张表和 `data_dir("downloads")`。
+不再要了，先在页面上删掉每个渠道，再删这六张表和 `data_dir("downloads")`。
 
 ## 升级记录
+
+### 0.2.0
+
+- 加了线路清单，多一张表 `downloads_line`，升级时自动建
+- 旧版本改成默认全部留着，以前是只留 2 版。想照旧，打开 `downloads_clean`，把 `downloads_keep` 改成 2
+- 前端换成 `blocks`，`downloadsPlugin({ menus })` 改成 `downloadsPlugin({ blocks })`，页面和地址不变。带上市场里的两张截图
+- 页面上的时间按站点设的时区写（`host.zone`），站点没说就按设备的
+
+要框架 0.1.23。要退回 0.1.0，框架一起退到 0.1.22，升级前没自动清理过的旧版，退回后会按 2 版清掉。
 
 ### 0.1.0
 

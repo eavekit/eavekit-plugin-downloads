@@ -1,14 +1,15 @@
 // 现成的软件下载页，在后台安装时由插件管理加载。站点也可以不用它，照 index.js 自己写
 import { h, reactive } from 'vue'
-import { definePlugin } from 'eavekit-web'
 import { createDownloads, downloadsPlugin, size } from './index.js'
-import { ago, page, stamp } from './parts.js'
+import { LINES, lines } from './lines.js'
+import { ago, inZone, page, stamp } from './parts.js'
 
 const BY = { push: '推来的', pull: '拉来的', hand: '手动传的' }
 const FOLLOW = { none: '只收推送', latest: '推送，另外拉最新的正式版', branch: '推送，另外拉一个分支' }
 const EMPTY = { project: '', name: '', follow: 'none', repo: '', place: '', keys: '' }
 
 export const createPage = host => {
+  inZone(host)
   const d = createDownloads(host, { reactive }), { s } = d, can = () => host.can('downloads:manage')
   let picked = []
 
@@ -93,12 +94,28 @@ export const createPage = host => {
       [k.sure(`tok${t.id}`, '作废', '作废后马上不能推', '作废', async () => { await d.takeBack(t.id); k.say('作废了') })]))) : !k.s.give && k.none('还没有发过')
   ]
 
+  // 自动清理：打开以前先说清楚会删哪几版
+  const cleaning = k => {
+    const { clean, keep } = s.box, f = k.s.clean
+    if (!f) return h('p', [clean ? `自动清理旧版本，每个渠道留 ${keep} 版 ` : '旧版本全部留着 ', can() && host.saveSetting && k.button(clean ? '改' : '自动清理旧版本', () => { k.s.clean = { on: true, keep } })])
+    const gone = f.on && f.keep >= 2 ? d.extra(f.keep) : []
+    return h('form', { class: 'box', onSubmit: e => { e.preventDefault(); k.run(async () => { await host.saveSetting('downloads_keep', f.keep); await host.saveSetting('downloads_clean', f.on); await d.tidy(); k.s.clean = null; k.say(f.on ? '以后只留这么多版' : '以后全部留着') }) } }, [
+      h('label', { class: 'tick' }, [h('input', { type: 'checkbox', checked: f.on, onChange: e => { f.on = e.target.checked } }), h('span', '自动清理旧版本')]),
+      k.field('每个渠道留几版，对外的那一版也算在里面', { type: 'number', min: 2, max: 100, required: true, disabled: !f.on, value: f.keep, onInput: e => { f.keep = Number(e.target.value) } }),
+      f.on && (gone.length ? h('div', [h('p', { class: 'bad' }, `存了就删掉这 ${gone.length} 版，找不回来：`), h('ul', gone.map(({ c, v }) => h('li', { key: v.id }, `${c.project} 的 ${c.name} ${v.version}，${size(v.size)}`)))]) : h('p', '现在没有要删的')),
+      h('div', { class: 'acts' }, [h('button', { class: 'main', disabled: k.s.busy }, gone.length ? `存，删掉 ${gone.length} 版` : '存'), k.button('取消', () => { k.s.clean = null })])
+    ])
+  }
+
   return page('downloads', '软件下载', {
-    state: { form: null, hand: 0, picked: 0, give: null, token: '' }, load: () => d.load(), fresh: true, every: 20000,
+    state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'packs', clean: null, ...LINES }, load: () => d.load(), fresh: true, every: 20000,
     view: k => {
-      const projects = d.projects()
+      const projects = d.projects(), tabs = k.tabs(k.s.tab, [['packs', '安装包'], ['lines', '线路']], to => { k.s.tab = to })
+      if (k.s.tab === 'lines') return [tabs, ...lines(k, d, can())]
       return [
-        h('p', `占了 ${size(s.box.used)}，最多 ${size(s.box.limit)}`),
+        tabs,
+        h('p', [`占了 ${size(s.box.used)}，还能放 ${size(s.box.left)}`, h('br'), h('small', '放不下时不收新版，不会去删旧的')]),
+        cleaning(k),
         can() && !k.s.form && h('div', { class: 'acts' }, [
           k.button('加一个渠道', () => { Object.assign(k.s, { form: { ...EMPTY }, hand: 0 }) }),
           projects.length > 0 && k.act('看有没有新版', async () => { await d.fetch(); k.say('去看了，有新的会自己换上') })
@@ -111,4 +128,4 @@ export const createPage = host => {
   })
 }
 
-export default host => definePlugin(downloadsPlugin({ menus: [{ path: '/downloads', title: '软件下载', component: createPage(host) }] }))
+export default host => downloadsPlugin({ blocks: [{ id: 'all', path: '/downloads', title: '软件下载', component: createPage(host), fits: ['page'] }] })
