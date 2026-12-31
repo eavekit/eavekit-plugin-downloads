@@ -31,10 +31,10 @@ test('软件列表、一个软件一页，没有别的插件时不多出一栏',
   p.press('dawn')
   assert.deepEqual([p.buttons().includes('版本'), p.text().includes('ink'), p.buttons().includes('全部软件')], [false, false, true])
   p.press('添加渠道')
-  assert.ok(!p.text().includes('名称（小写'))
+  assert.ok(!p.all().some(x => x.more?.placeholder === 'dawn-tick'))
   p.press('全部软件')
   p.press('添加软件')
-  assert.ok(p.text().includes('名称（小写'))
+  assert.ok(p.all().some(x => x.more?.placeholder === 'dawn-tick'))
   const guest = await whole(undefined, () => false)
   assert.ok(!guest.buttons().some(x => ['推送凭据', '添加软件', '保留全部'].includes(x)))
 })
@@ -69,7 +69,7 @@ test('别的插件放进来的一栏：名字合起来，没权限的不放，�
   assert.match(lone.text(), /dawn/)
 })
 test('大小写成人看的', () => {
-  assert.deepEqual([500, 2048, 11276183, 2 ** 31].map(size), ['500 B', '2 KB', '10.8 MB', '2.0 GB'])
+  assert.deepEqual([500, 2048, 11276183, 2 ** 31].map(size), ['500 B', '2 KB', '10.8 MB', '2 GB'])
 })
 test('按项目分开，关着的没有链接', async () => {
   const c = (project, name, open = true) => ({ project, name, open, versions: [{ id: 1 }], current: 1 })
@@ -136,7 +136,7 @@ const desk = () => {
 test('表单开着时别处改过、页面又取了一次，存和删都不盖掉别人的', async () => {
   const add = x => x.unshift(desk().one('new.cn')), drop = x => x.shift()
   for (const [open, change, go] of [
-    ['编辑 GitHub', add, 'submit'], ['编辑 GitHub', add, '真的将删除 GitHub 及其镜像'], ['编辑 b.cn', drop, 'submit'], ['编辑 b.cn', drop, '真的将删除 b.cn'], ['为 GitHub 添加镜像', drop, 'submit']
+    ['编辑 GitHub', add, 'submit'], ['编辑 GitHub', add, '真的将删除 GitHub 及其镜像，无法恢复'], ['编辑 b.cn', drop, 'submit'], ['编辑 b.cn', drop, '真的将删除 b.cn，无法恢复'], ['为 GitHub 添加镜像', drop, 'submit']
   ]) {
     const p = desk()
     await p.d.load()
@@ -158,9 +158,9 @@ test('没人抢着改，改的和删的就是那一条；没存上会取新的�
   assert.deepEqual([p.there.sources[0].mirrors[1].name, p.s.mirror, p.s.said], ['乙', null, '已保存并生效'])
   await p.press('编辑 乙', 'aria-label')
   p.elsewhere(x => x.shift())
-  await p.press('真的将删除 乙')
+  await p.press('真的将删除 乙，无法恢复')
   assert.equal(p.s.wrong, '409')
   await p.press('编辑 乙', 'aria-label')
-  await p.press('真的将删除 乙')
+  await p.press('真的将删除 乙，无法恢复')
   assert.deepEqual(p.ids(), ['c.cn'])
 })

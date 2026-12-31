@@ -137,7 +137,7 @@ class Downloads(Plugin):
     title = "软件下载"
     tags = ("网站", "文件")
     protocol = "0.1"
-    version = "0.4.1"
+    version = "0.4.2"
     project = "eavekit/eavekit-plugin-downloads"
     needs = ("storage", "step_up")
     uses = ("vault",)
@@ -153,7 +153,7 @@ class Downloads(Plugin):
         Setting("downloads_mirrors", "拉取镜像", "", "GitHub 地址前缀，例如 https://mirror.example/ ，多个用逗号分隔。留空则直连 GitHub", many=True, careful=True),
         Setting("downloads_log", "访问日志", "", "网站的访问日志，nginx 的 combined 格式。留空则不统计下载次数"),
     )
-    tasks = (Task("看有没有新的安装包", "work", 30), Task("数下载次数", "tally", 10), Task("试一试镜像还通不通", "check", 360))
+    tasks = (Task("检查安装包更新", "work", 30), Task("统计下载次数", "tally", 10), Task("测试下载线路", "check", 360))
     slots = {"monitor.checks": "checks"}
     large_bodies = (("POST", "/downloads/parts"), ("POST", "/downloads/push/part"))
 
@@ -206,7 +206,7 @@ class Downloads(Plugin):
                 host.audit(db, me, "downloads.source", f"{body.project}/{body.name}", body.repo)
                 self.tell(db, f"已{'添加' if new else '更改'} {what} 的下载来源")
                 db.commit()
-            self.kit.wake("看有没有新的安装包")
+            self.kit.wake("检查安装包更新")
             return it.look(db)
 
         @api.post("/lines")
@@ -258,7 +258,7 @@ class Downloads(Plugin):
         @api.post("/fetch")
         def fetch(me=manage()):
             """马上看一次有没有新的，不等半小时"""
-            self.kit.wake("看有没有新的安装包")
+            self.kit.wake("检查安装包更新")
             return {"ok": True}
 
         @api.post("/channels/{id}/switch")

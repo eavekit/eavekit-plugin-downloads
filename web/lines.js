@@ -1,7 +1,7 @@
 // 线路那一栏：每个来源的原地址和镜像。改一处存一次，存完马上对外
 import { h } from 'vue'
 import { size } from './index.js'
-import { ago } from './parts.js'
+import { ago, hint } from './parts.js'
 
 export const LINES = { source: null, mirror: null, testing: {}, left: 0 }
 const move = (list, i, by) => { const [one] = list.splice(i, 1); list.splice(i + by, 0, one) }
@@ -46,7 +46,7 @@ export const lines = (k, d, can) => {
     const put = () => ({ id: f.id || host(Object.values(f.urls).find(Boolean) || ''), name: f.name.trim() || host(Object.values(f.urls).find(Boolean) || ''), open: f.open, urls: Object.fromEntries(kinds.map(kind => [kind, whole((f.urls[kind] || '').trim())]).filter(([, url]) => url)) })
     return h('form', { class: 'box', onSubmit: e => { e.preventDefault(); k.run(() => save(next => { const { mirrors } = next.find(x => x.id === o.id); if (m) mirrors[at(mirrors)] = put(); else mirrors.push(put()) }, '已保存并生效', f.version)) } }, [
       h('h3', m ? `编辑 ${m.name}` : `为 ${o.name} 添加镜像`),
-      k.field('名称（留空则使用域名）', { value: f.name, maxlength: 40, onInput: e => { f.name = e.target.value } }),
+      k.field('名称', { value: f.name, maxlength: 40, placeholder: '留空则使用域名', onInput: e => { f.name = e.target.value } }),
       kinds.map(kind => h('div', { key: kind }, [
         k.field(`${name(kind)}的地址${kinds.length > 1 ? '（不支持则留空）' : ''}`, { value: f.urls[kind] || '', placeholder: 'https://镜像的域名/{url}', onInput: e => { f.urls[kind] = e.target.value; delete f.got[kind] } }),
         f.got[kind] && h('p', said(f.got[kind], o.kinds[kind]))])),
@@ -54,7 +54,7 @@ export const lines = (k, d, can) => {
       h('div', { class: 'acts' }, [
         k.act('测试', async () => { for (const [kind, url] of Object.entries(put().urls)) if (o.kinds[kind].sample) { f.got[kind] = 'on'; try { f.got[kind] = await d.test(o.kinds[kind], url) } catch (e) { delete f.got[kind]; throw e } } }),
         h('button', { class: 'main', disabled: k.s.busy }, '保存'), k.button('取消', () => { L.mirror = null }),
-        m && k.sure(`mirror ${o.id} ${f.id}`, '删除', `将删除 ${m.name}`, '删除', () => save(next => { const { mirrors } = next.find(x => x.id === o.id); mirrors.splice(at(mirrors), 1) }, '已删除', f.version))])
+        m && k.sure(`mirror ${o.id} ${f.id}`, '删除', `将删除 ${m.name}，无法恢复`, '删除', () => save(next => { const { mirrors } = next.find(x => x.id === o.id); mirrors.splice(at(mirrors), 1) }, '已删除', f.version))])
     ])
   }
 
@@ -64,17 +64,18 @@ export const lines = (k, d, can) => {
     return h('form', { class: 'box', onSubmit: e => { e.preventDefault(); k.run(() => save(next => { const i = next.findIndex(x => x.id === f.old); if (i < 0) next.push(put()); else next[i] = put() }, '已保存并生效', f.version)) } }, [
       h('h3', o ? `编辑 ${o.name}` : '添加来源'),
       o && h('div', { class: 'acts' }, [...steps(all, i, next => next), flip(o, next => next.find(x => x.id === o.id))]),
-      h('div', { class: 'two' }, [k.field('名称', { value: f.name, required: true, maxlength: 40, onInput: e => { f.name = e.target.value } }), !f.old && k.field('标识（供软件识别，创建后不能更改）', { value: f.id, required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'pypi', onInput: e => { f.id = e.target.value } })]),
+      h('div', { class: 'two' }, [k.field('名称', { value: f.name, required: true, maxlength: 40, onInput: e => { f.name = e.target.value } }), !f.old && k.field('标识', { title: '只能使用小写字母、数字和横线', value: f.id, required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'pypi', onInput: e => { f.id = e.target.value } })]),
+      !f.old && hint('标识供软件识别，创建后不能更改'),
       f.old !== 'site' && f.kinds.map((one, i) => h('fieldset', { key: i }, [
         k.field('类型标识', { value: one.kind, required: true, disabled: one.old, pattern: '[a-z][a-z0-9\\-]*', placeholder: 'file', onInput: e => { one.kind = e.target.value } }),
-        k.field('原地址（以 / 结尾）', { ...set(one, 'base'), required: true, placeholder: 'https://pypi.org/simple/' }),
-        k.field('测试文件（内容固定，建议 256 KB 以上）', set(one, 'sample')),
+        k.field('原地址', { ...set(one, 'base'), required: true, placeholder: 'https://pypi.org/simple/' }), hint('以 / 结尾'),
+        k.field('测试文件', set(one, 'sample')), hint('选择内容固定的文件，建议 256 KB 以上'),
         one.got && h('p', said(one.got, one)),
         h('div', { class: 'acts' }, [k.act('测试直连并记录校验值', async () => { one.got = await d.test({ base: one.base.trim(), sample: one.sample.trim(), sha256: '' }); if (!one.got.wrong) one.sha256 = one.got.sha256 }, { disabled: !one.sample }), f.kinds.length > 1 && !one.old && k.button('移除此类型', () => { f.kinds.splice(i, 1) })])])),
       h('div', { class: 'acts' }, [
         f.old !== 'site' && f.kinds.length < 6 && k.button('添加类型', () => { f.kinds.push({ kind: '', base: '', sample: '', sha256: '' }) }),
         h('button', { class: 'main', disabled: k.s.busy }, '保存'), k.button('取消', () => { L.source = null }),
-        f.old && f.old !== 'site' && k.sure(`source ${f.old}`, '删除', `将删除 ${f.name} 及其镜像`, '删除', () => save(next => { next.splice(next.findIndex(x => x.id === f.old), 1) }, '已删除', f.version))])
+        f.old && f.old !== 'site' && k.sure(`source ${f.old}`, '删除', `将删除 ${f.name} 及其镜像，无法恢复`, '删除', () => save(next => { next.splice(next.findIndex(x => x.id === f.old), 1) }, '已删除', f.version))])
     ])
   }
 

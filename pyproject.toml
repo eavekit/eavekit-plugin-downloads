@@ -1,6 +1,6 @@
 [project]
 name = "eavekit-downloads"
-version = "0.4.1+eave"  # 发版改这里、插件类里的 version、web/package.json、CHANGELOG.md 和 README.md 的升级记录，测试会核对
+version = "0.4.2+eave"  # 发版改这里、插件类里的 version、web/package.json、CHANGELOG.md 和 README.md 的升级记录，测试会核对
 description = "在自己的网站上分发软件安装包，支持自动获取新版本、手动上传和回退"
 readme = "README.md"
 requires-python = ">=3.12"
