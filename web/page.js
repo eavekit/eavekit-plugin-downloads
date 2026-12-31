@@ -2,7 +2,7 @@
 import { h, onErrorCaptured, reactive, ref } from 'vue'
 import { createDownloads, downloadsPlugin, size } from './index.js'
 import { LINES, lines } from './lines.js'
-import { ago, inZone, page, stamp } from './parts.js'
+import { ago, hint, inZone, page, stamp } from './parts.js'
 
 const BY = { push: '推送', pull: '拉取', hand: '手动上传' }
 const FOLLOW = { none: '仅推送', latest: '推送，并拉取最新正式版', branch: '推送，并拉取指定分支' }
@@ -28,14 +28,15 @@ export const createPage = (host, parts = () => []) => {
     return h('form', { class: 'box', onSubmit: e => {
       e.preventDefault()
       const { old: _, keys, ...rest } = f
-      k.run(async () => { await d.save({ ...rest, keys: keys.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean) }); go(k, rest.project); k.say(old ? '来源已更新' : '已添加') })
+      k.run(async () => { await d.save({ ...rest, keys: keys.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean) }); go(k, rest.project); k.say(old ? '已保存' : '已添加') })
     } }, [
       h('h3', old ? `${f.project} 的 ${f.name}` : k.s.app ? '添加渠道' : '添加软件'),
-      !old && h('div', { class: 'two' }, [!k.s.app && k.field('名称（小写字母、数字和横线）', { ...put('project'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'dawn-tick' }), k.field('渠道', { ...put('name'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'release' })]),
-      k.field('公钥（多个用空行分隔；未签名则留空）', { ...put('keys'), placeholder: '-----BEGIN PUBLIC KEY-----' }, 'textarea'),
+      !old && h('div', { class: 'two' }, [!k.s.app && k.field('名称', { ...put('project'), title: '只能使用小写字母、数字和横线', required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'dawn-tick' }), k.field('渠道', { ...put('name'), required: true, pattern: '[a-z0-9][a-z0-9\\-]*', placeholder: 'release' })]),
+      !old && hint('只能使用小写字母、数字和横线'),
+      k.field('公钥', { ...put('keys'), placeholder: '-----BEGIN PUBLIC KEY-----' }, 'textarea'), hint('多个公钥用空行分隔，未签名则留空'),
       k.field('更新方式', { value: f.follow, onChange: e => { f.follow = e.target.value } }, 'select', Object.entries(FOLLOW).map(([v, t]) => h('option', { value: v }, t))),
       f.follow !== 'none' && h('div', { class: 'two' }, [k.field('GitHub 仓库', { ...put('repo'), required: true, placeholder: '所有者/仓库' }), f.follow === 'branch' && k.field('分支', { ...put('place'), required: true })]),
-      h('div', { class: 'acts' }, [h('button', { class: 'main', disabled: k.s.busy }, old ? '保存' : '添加'), k.button('取消', () => { k.s.form = null })])
+      h('div', { class: 'acts' }, [h('button', { class: 'main', disabled: k.s.busy }, old ? '保存' : '保存'), k.button('取消', () => { k.s.form = null })])
     ])
   }
 
@@ -55,7 +56,7 @@ export const createPage = (host, parts = () => []) => {
       h('div', { class: 'files' }, v.files.flatMap(f => [v.ready && d.link(c, f.name) ? h('a', { href: d.link(c, f.name) }, f.name) : h('span', f.name), h('span', size(f.size)), h('span', s.box.counting ? `${f.times} 次` : '')]))
     ]),
     can() && v.id !== c.current && h('div', { class: 'acts' }, [
-      v.ready && c.open && k.sure(`use${v.id}`, '设为当前版本', `将当前版本切换为 ${v.version}`, '切换', async () => { await d.use(v.id); k.say(`${c.name} 已切换到 ${v.version}`) }),
+      v.ready && c.open && k.sure(`use${v.id}`, '设为当前版本', `将当前版本切换为 ${v.version}`, '设为当前版本', async () => { await d.use(v.id); k.say(`${c.name} 已切换到 ${v.version}`) }),
       k.sure(`drop${v.id}`, '删除', `将删除 ${v.version}，无法恢复`, '删除', async () => { await d.drop(v.id); k.say(`已删除 ${c.name} 的 ${v.version}`) }, { 'aria-label': `删除 ${c.project} 的 ${c.name} ${v.version}` })])
   ])))])
 
@@ -65,7 +66,7 @@ export const createPage = (host, parts = () => []) => {
       h('div', { class: 'what' }, [
         h('b', c.name), h('span', { class: 'version' }, now ? now.version : '暂无版本'),
         h('small', [!c.open && '已停用，无法下载', now && `${ago(now.at)}${BY[now.by]}`, now && size(now.size), now && s.box.counting && `近 30 天 ${c.times} 次`, c.refused > 0 && `因限流拒绝 ${c.refused} 次`].filter(Boolean).join('，')),
-        c.skip && h('small', ['已回退，仅自动更新到高于 ', c.skip, ' 的版本 ', can() && k.sure(`skip${c.id}`, '取消跳过', '以后所有新版本都会自动更新', '确定', () => d.forget(c))]),
+        c.skip && h('small', ['已回退，仅自动更新到高于 ', c.skip, ' 的版本 ', can() && k.sure(`skip${c.id}`, '取消跳过', '以后所有新版本都会自动更新', '取消跳过', () => d.forget(c))]),
         getting && h('small', `正在拉取，${size(getting[0])} / ${size(getting[1])}`),
         c.problem && h('small', { class: 'bad' }, `更新失败：${c.problem}`)
       ]),
@@ -158,7 +159,7 @@ export const createPage = (host, parts = () => []) => {
       h('p', [`已用 ${size(s.box.used)}，剩余 ${size(s.box.left)}`, h('br'), h('small', '空间不足时不再接收新版本')]),
       can() && keeper(k, ''),
       can() && !k.s.form && h('div', { class: 'acts' }, [
-        k.button('添加软件', () => { k.s.form = { ...EMPTY } }),
+        k.button('添加软件', () => { k.s.form = { ...EMPTY } }, { class: 'main' }),
         s.box.channels.length > 0 && k.act('检查更新', async () => { await d.fetch(); k.say('正在检查，有新版本会自动更新') })
       ]),
       k.s.form && source(k),
@@ -185,7 +186,7 @@ export const createPage = (host, parts = () => []) => {
     ]
   }
 
-  return page('downloads', '软件', {
+  return page('downloads', '软件下载', {
     state: { form: null, hand: 0, picked: 0, give: null, token: '', tab: 'apps', app: '', part: '', was: '', keep: {}, keeping: false, ...LINES }, load: () => d.load(), fresh: true, every: 20000,
     view: k => {
       const more = others()
@@ -200,4 +201,4 @@ export const createPage = (host, parts = () => []) => {
 }
 
 /** parts 由站点传，返回别的插件放进 downloads.app 的几栏：[{ plugin, value: { title, component, can, apps, badge } }]，不传就只有“版本” */
-export default (host, parts = () => []) => downloadsPlugin({ blocks: [{ id: 'all', path: '/downloads', title: '软件', component: createPage(host, parts), fits: ['page'] }] })
+export default (host, parts = () => []) => downloadsPlugin({ blocks: [{ id: 'all', path: '/downloads', title: '软件下载', perm: 'downloads:read', component: createPage(host, parts), fits: ['page'] }] })
