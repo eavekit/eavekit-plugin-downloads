@@ -120,8 +120,10 @@ class Hub:
         return data
 
     def sample(self, url: str, sha256: str) -> dict:
-        """拿一个文件的开头试一条路：多久回话、多快、内容对不对。sha256 是空的就只看通不通。不抛错。"""
-        out, begin, body = {"ms": 0, "speed": 0, "sha256": "", "wrong": ""}, time.monotonic(), b""
+        """拿一个文件的开头试一条路：多久回话、多快、内容对不对。sha256 是空的就只看通不通。不抛错。
+
+        wrong 只给人看，是不是内容不对看 altered。"""
+        out, begin, body = {"ms": 0, "speed": 0, "sha256": "", "wrong": "", "altered": False}, time.monotonic(), b""
         request = urllib.request.Request(url, headers={"User-Agent": "eavekit-downloads", "Accept-Encoding": "identity", "Range": f"bytes=0-{HEAD - 1}"})
         try:
             if not outside(url):
@@ -147,7 +149,8 @@ class Hub:
                 return out | {"wrong": f"{TEST} 秒内未下载完 {HEAD >> 10} KB" if out["ms"] else f"{TEST} 秒内无响应"}
             return out | {"wrong": f"连接失败：{type(why).__name__}"}
         out |= {"speed": round(len(body) / max(time.monotonic() - begin, 0.001)), "sha256": hashlib.sha256(body).hexdigest()}
-        return out | {"wrong": "内容校验失败" if not body or (sha256 and out["sha256"] != sha256) else ""}
+        out["altered"] = not body or bool(sha256 and out["sha256"] != sha256)
+        return out | {"wrong": "内容校验失败" if out["altered"] else ""}
 
     def opener(self) -> urllib.request.OpenerDirector:
         """站长随手填的地址用它：不走代理，跳转也只跟外面的 https，解析到内网的不连。"""

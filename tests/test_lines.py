@@ -166,6 +166,20 @@ def test_only_tells_about_mirrors_that_used_to_work(world, monkeypatch):
     assert check() == ["downloads line github/a.example.cn/release"]
 
 
+@pytest.mark.parametrize("found,told", [
+    ({"wrong": "内容校验失败"}, True), ({"wrong": "8 秒没回话"}, False),  # 0.4.1 以前存的，只有文字
+    ({"wrong": "Checksum mismatch", "altered": True}, True), ({"wrong": "内容没有下载完", "altered": False}, False),
+])
+def test_altered_is_told_whatever_the_words(world, monkeypatch, found, told):
+    """从来没通过的，只有内容不对才告警。看记下的 altered，不看给人看的文字。"""
+    save(world, only(mirror()))
+    monkeypatch.setattr(world.hub, "sample", lambda *_: {"ms": 1, "speed": 9, "sha256": ""} | found)
+    with world.site.session() as db:
+        world.plugin.check(db)
+    world.site.clock += timedelta(days=4)
+    assert bool([k for k in world.checks() if "line" in k]) is told
+
+
 def test_checking_does_not_freeze_our_list(world, monkeypatch):
     """只试过、没改过的，插件换了新的默认名单要跟着换。"""
     monkeypatch.setattr(world.hub, "sample", lambda *_: {"ms": 1, "speed": 1, "sha256": "", "wrong": ""})
@@ -181,8 +195,8 @@ def test_sample_really_compares(world, monkeypatch):
     world.hub.turn["/away"] = "https://127.0.0.1/x"
     sha, here = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", world.hub.here
     monkeypatch.setattr(hub, "outside", lambda url, real=hub.outside: url.startswith(here) or real(url))
-    assert world.hub.sample(f"{here}/a.txt", sha) | {"ms": 0, "speed": 0} == {"ms": 0, "speed": 0, "sha256": sha, "wrong": ""}
-    assert world.hub.sample(f"{here}/a.txt", "0" * 64)["wrong"] == "内容校验失败"
+    assert world.hub.sample(f"{here}/a.txt", sha) | {"ms": 0, "speed": 0} == {"ms": 0, "speed": 0, "sha256": sha, "wrong": "", "altered": False}
+    assert world.hub.sample(f"{here}/a.txt", "0" * 64) | {"ms": 0, "speed": 0} == {"ms": 0, "speed": 0, "sha256": sha, "wrong": "内容校验失败", "altered": True}
     assert world.hub.sample(f"{here}/none.txt", sha)["wrong"] == "文件不存在"
     assert world.hub.sample(f"{here}/away", sha)["wrong"] == "仅支持公网 https 网站"
 
