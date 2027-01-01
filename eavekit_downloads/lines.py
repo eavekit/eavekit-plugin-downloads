@@ -167,7 +167,7 @@ class Lines:
         checks = row.checks if row else {}
         return {f"downloads line {key}": f"{s['name']} 的镜像 {m['name']} 已连续三天不可用，请到“软件下载”页停用或更换：{c['wrong']}"
                 for key, s, m, *_ in self._all(self._now(db)[2]) if m and m["open"] and s["open"] and (c := checks.get(key)) and c["since"] and c["since"] < early
-                and (c.get("good") or "内容" in c["wrong"])}
+                and (c.get("good") or c.get("altered", "内容" in c["wrong"]))}  # 0.4.1 以前存的没有 altered
 
     def look(self, db: Any) -> dict:
         (version, updated, sources), row = self._now(db), self._row(db)
