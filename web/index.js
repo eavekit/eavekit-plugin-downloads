@@ -1,5 +1,6 @@
 // 软件下载的前端：只有逻辑，页面由站点写。界面上的几块由站点传进来
 import { definePlugin } from 'eavekit-web'
+import { words } from './text.js'
 
 export const downloadsPlugin = ({ blocks = [] } = {}) => definePlugin({ name: 'downloads', protocol: '0.1', blocks })
 
@@ -9,7 +10,8 @@ const base64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 819
 export const size = n => n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n < 1 << 30 ? n / (1 << 20) : n / (1 << 30)).toFixed(1).replace('.0', '')} ${n < 1 << 30 ? 'MB' : 'GB'}`
 
 // 用 Vue 的站点把 reactive 传进来，s 变了页面就跟着变。host.api 见协议第 10 节
-export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
+export const createDownloads = (host, { reactive = x => x } = {}) => {
+  const { api } = host, t = words(host)
   const s = reactive({ box: null, sent: null, here: '/downloads/lines/here' })
   const post = async (path, body) => { s.box = await api.post('/downloads' + path, body) }
   /** 按项目分开：[[项目, 渠道们]] */
@@ -49,10 +51,10 @@ export const createDownloads = ({ api }, { reactive = x => x } = {}) => {
     /** 手动换一版。files 是选中的文件，里面要有 version.signed.json。断了再来一次，会接着传 */
     async upload(c, files) {
       const all = new Map([...files].map(f => [f.name, f])), signed = all.get('version.signed.json')
-      if (!signed) throw new Error('请同时选择 version.signed.json')
+      if (!signed) throw new Error(t('pick.signed'))
       const got = await api.post(`/downloads/channels/${c.id}/offer`, { signed: await signed.text() })
       const lost = got.files.filter(f => f.have < f.size && all.get(f.name)?.size !== f.size)
-      if (lost.length) throw new Error(`缺少文件：${lost.map(f => f.name).join('、')}，文件大小须与清单一致`)
+      if (lost.length) throw new Error(t('pick.lost', { names: lost.map(f => f.name) }))
       const total = got.files.reduce((n, f) => n + f.size, 0)
       s.sent = { done: got.files.reduce((n, f) => n + f.have, 0), total }
       try {

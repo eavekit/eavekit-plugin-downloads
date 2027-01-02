@@ -16,6 +16,7 @@ channel = Table(
     Column("skip", String(80), nullable=False, default=""),  # 手动退回时跳过的版本，比它新的才自动换
     Column("checked", BigInteger),  # 上次去看是什么时候，毫秒
     Column("problem", String(300), nullable=False, default=""),
+    Column("said", Text),  # problem 的其他语言
     Column("urgent", Boolean, nullable=False, default=False),  # 签名不对这类，马上告诉站长；连不上先等等
     Column("since", BigInteger),  # 从什么时候开始一直不成
     UniqueConstraint("project", "name"),

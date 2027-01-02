@@ -638,3 +638,20 @@ def test_works_without_optional_things(tmp_path):
     site.stored = {"downloads_url": "", "downloads_space": 2048, "downloads_mirrors": [], "downloads_log": ""}
     with testing.lab(tmp_path, Downloads(), site=site) as lab:
         assert lab.client("downloads:read").get("/downloads").json()["channels"] == []
+
+
+def test_in_english(world):
+    """存的是中文，英文的人看到英文。失败原因、通知、报错和单独打开的测试页都一样。"""
+    world.site.languages = ("zh-CN", "en")
+    en = world.lab.client("downloads:read downloads:manage", **{"Accept-Language": "en"})
+    assert world.add().status_code == 200
+    world.work()
+    told = {"zh": world.look()["problem"], "en": en.get("/downloads").json()["channels"][0]["problem"]}
+    assert told == {"zh": "文件不存在", "en": "Couldn't find the file"}
+    assert en.post("/downloads/channels/99/remove").json()["detail"] == "Couldn't find this channel"
+    bad = {"project": "app", "name": "beta", "repo": "", "follow": "latest", "keys": []}
+    assert en.post("/downloads/channels", json=bad).json()["detail"] == "Enter the repository as “owner/repository”"
+    assert "至少保留 2 个版本" not in en.post("/downloads/keep", json={"project": "", "versions": 1}).text
+    page = en.get("/downloads/lines/here").text
+    assert '<html lang="en">' in page and "Route test from this device" in page and '"name": "Direct"' in page and "@" not in page.split("<script")[0]
+    assert "本设备线路测试" in world.web.get("/downloads/lines/here").text
