@@ -136,6 +136,7 @@ export const createPage = (host, parts = () => []) => {
   const others = () => [ask(parts, [])].flat().filter(x => ask(() => typeof x.value.title === 'string' && !!x.value.component, false) && ask(() => x.value.can?.(), true))
   const plain = x => typeof x === 'string' || typeof x === 'number' // 只收文字和数字，别的画出来会弄空整页
   const badge = (value, name) => { const got = ask(() => value.badge?.(name), ''); return plain(got) && got ? String(got) : '' } // 0 条就不写
+  const called = value => { const got = ask(() => value.label?.(), ''); return typeof got === 'string' && got ? got : value.title } // label 能换语言，没写或坏了就用 title
   const go = (k, app, part = '') => { Object.assign(k.s, { app, part, form: null, hand: 0, keeping: false, ask: '' }); if (app) k.s.was = app }
   const land = on => on ? { onVnodeMounted: v => v.el.focus() } : {} // 换了一页，读屏和滚动都跟过来
 
@@ -148,7 +149,7 @@ export const createPage = (host, parts = () => []) => {
           h('small', channels.length ? channels.map(c => t('channel.row', { name: c.name, version: d.now(c)?.version || t('version.none'), off: c.open ? 'no' : 'yes' })).join(t('semi')) : t('channel.none')),
           wrong > 0 && h('small', { class: 'bad' }, t('wrong', { n: wrong }))
         ]),
-        more.map(({ plugin, value }) => { const text = badge(value, name); return text ? h('span', { class: 'badge', key: plugin }, `${value.title} ${text}`) : null })
+        more.map(({ plugin, value }) => { const text = badge(value, name); return text ? h('span', { class: 'badge', key: plugin }, `${called(value)} ${text}`) : null })
       ])
     ])
   }
@@ -181,7 +182,7 @@ export const createPage = (host, parts = () => []) => {
     const part = more.find(x => x.plugin === k.s.part)
     return [
       h('h3', { key: name, class: 'app' }, [h('span', { tabindex: -1, ...land(true) }, name), k.button(t('apps.all'), () => go(k, ''))]),
-      more.length > 0 && k.tabs(part ? part.plugin : '', [['', t('tab.versions')], ...more.map(({ plugin, value }) => [plugin, [value.title, badge(value, name)].filter(Boolean).join(' ')])], to => { k.say(''); go(k, name, to) }),
+      more.length > 0 && k.tabs(part ? part.plugin : '', [['', t('tab.versions')], ...more.map(({ plugin, value }) => [plugin, [called(value), badge(value, name)].filter(Boolean).join(' ')])], to => { k.say(''); go(k, name, to) }),
       part ? h(Part, { key: `${part.plugin} ${name}`, of: part.value.component, app: name }) : packs(k, name, d.projects().find(([p]) => p === name)?.[1] || [])
     ]
   }

@@ -71,6 +71,12 @@ test('别的插件放进来的一栏：名字合起来，没权限的不放，�
     q.press('ink')
     assert.deepEqual(q.buttons().slice(1, title ? 3 : 2), title ? ['版本', title] : ['添加渠道'])
   }
+  for (const [label, name] of [[() => 'Submissions', 'Submissions'], [() => '', '收集'], [boom, '收集'], [() => Symbol('x'), '收集'], [() => ({}), '收集'], ['Submissions', '收集']]) { // 名称跟着界面语言，给不出来的用原来的
+    const q = await whole(() => [{ plugin: 'collect', value: { title: '收集', label, component, badge: () => 2 } }])
+    assert.ok(q.text().includes(`${name} 2`), q.text())
+    q.press('ink')
+    assert.ok(q.buttons().includes(`${name} 2`), q.buttons().join())
+  }
   const lone = await whole(boom)
   assert.match(lone.text(), /dawn/)
 })
