@@ -200,7 +200,7 @@ python3 lines.py --from https://www.example.com/dl/lines.json 内置的那份.js
 
 ## 升级记录
 
-### 0.4.2
+### 0.4.3
 
 各版本的更新内容、升级方法和能否回退，见 [CHANGELOG.md](CHANGELOG.md)。
 
