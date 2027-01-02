@@ -14,6 +14,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from .text import T
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,149}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 SUMS, PLAIN, SIGNED = "SHA256SUMS.txt", "version.json", "version.signed.json"
@@ -45,7 +47,7 @@ class Release:
 
 def name_ok(name: object) -> str:
     if not isinstance(name, str) or not NAME.fullmatch(name):
-        raise Bad(f"名称无效：{str(name)[:60]!r}")
+        raise Bad(T("name.bad", name=repr(str(name)[:60])))
     return name
 
 
@@ -54,9 +56,9 @@ def loose_ok(path: str) -> str:
     folder, _, name = path.rpartition("/")
     name_ok(name)
     if not name.lower().endswith((".json", ".txt")):
-        raise Bad(f"未签名的渠道仅支持 .json 和 .txt：{name[:60]}")
+        raise Bad(T("plain.kind", name=name[:60]))
     if (folder or "/" in path) and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,49}", folder):
-        raise Bad("文件夹名称无效，最多支持一层")
+        raise Bad(T("folder.bad"))
     return path
 
 
@@ -65,7 +67,7 @@ def path_ok(path: str) -> str:
     for part in path.split("/"):
         name_ok(part)
     if len(path) > 200:
-        raise Bad("名称过长")
+        raise Bad(T("name.long"))
     return path
 
 
@@ -90,9 +92,9 @@ def clean_key(text: str) -> str:
         der = base64.b64decode("".join(body.split()), validate=True)
         key = load_der_public_key(der)
     except ValueError as e:
-        raise ValueError("公钥无效，请使用 P-256 公钥（PEM 或单行 base64）") from e
+        raise ValueError(T("key.bad")) from e
     if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name != "secp256r1":
-        raise ValueError("公钥必须是 P-256 类型")
+        raise ValueError(T("key.kind"))
     return base64.b64encode(der).decode()
 
 
@@ -122,32 +124,32 @@ def open_signed(signed: bytes, channel: str, keys: list[str]) -> Release:
         plain = base64.b64decode(envelope["payload"], validate=True)
         signature = base64.b64decode(envelope["signature"], validate=True)
     except (ValueError, KeyError, TypeError, RecursionError, binascii.Error) as e:
-        raise Bad(f"{SIGNED} 格式错误") from e
+        raise Bad(T("file.bad", file=SIGNED)) from e
     if not _signed_by(plain, signature, keys):
-        raise Bad("清单签名无效")
+        raise Bad(T("sign.bad"))
     try:
         told = json.loads(plain)
         version, theirs = name_ok(told["version"]), told["channel"]
         files = _files([*told["files"].values()], LARGE, name_ok)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
-        raise Bad("清单缺少必要字段") from e
+        raise Bad(T("list.short")) from e
     if theirs != channel:
-        raise Bad(f"这是 {str(theirs)[:40]} 渠道的清单，与当前渠道不符")
+        raise Bad(T("list.other", name=str(theirs)[:40]))
     if len(version) > 80:
-        raise Bad("版本号过长")
+        raise Bad(T("version.long"))
     return Release(version, plain, signed, files)
 
 
 def open_plain(plain: bytes, files: list[dict]) -> Release:
     """没有签名的 version.json，只看得出版本号，有哪些文件由推送的一方说。"""
     if len(plain) > TINY:
-        raise Bad(f"{PLAIN} 过大，不能超过 64 KB")
+        raise Bad(T("plain.large", file=PLAIN))
     try:
         version = name_ok(json.loads(plain)["version"])
     except (ValueError, KeyError, TypeError, RecursionError) as e:
-        raise Bad(f"{PLAIN} 中没有版本号") from e
+        raise Bad(T("plain.version", file=PLAIN)) from e
     if len(version) > 80:
-        raise Bad("版本号过长")
+        raise Bad(T("version.long"))
     return Release(version, plain, None, _files(files, SMALL, loose_ok))
 
 
@@ -155,10 +157,10 @@ def _files(files: list[dict], most: int, ok: Callable[[str], str]) -> list[dict]
     out = [{"name": ok(f["name"]), "size": f["size"], "sha256": f["sha256"]} for f in files]
     names = [f["name"].lower() for f in out]
     if not out or len(out) > MOST or len({*names}) < len(names) or {SUMS.lower(), PLAIN, SIGNED} & {*names}:
-        raise Bad("清单中的文件信息有误")
+        raise Bad(T("list.files"))
     for f in out:
         if type(f["size"]) is not int or not 0 < f["size"] <= most or not isinstance(f["sha256"], str) or not SHA256.fullmatch(f["sha256"]):
-            raise Bad(f"{f['name']} 的大小或校验值有误")
+            raise Bad(T("list.file", name=f["name"]))
     return out
 
 

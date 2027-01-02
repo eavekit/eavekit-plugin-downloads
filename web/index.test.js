@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 import { register } from 'node:module'
 import { test } from 'node:test'
 
 // 检查时不装 eavekit-web，给最小的替身。认不认得由框架那边拿真的再查一遍
 const stub = 'data:text/javascript,' + encodeURIComponent('export const definePlugin = x => x; export const h = (tag, more, inside) => more && !Array.isArray(more) && typeof more === "object" ? { tag, more, inside } : { tag, more: {}, inside: more }; export const [reactive, watch, onMounted, onUnmounted, ref, onErrorCaptured] = [x => x, () => {}, f => globalThis.mounted = f, () => {}, value => ({ value }), f => globalThis.caught = f]')
-register('data:text/javascript,' + encodeURIComponent(`export const resolve = (name, at, next) => ['eavekit-web', 'vue'].includes(name) ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(name, at)`))
+// 取文字的那份用 vendor 里真的
+const vendor = new URL('../vendor/', import.meta.url), file = readdirSync(vendor).filter(x => x.startsWith('eavekit-web-')).sort().at(-1)
+const i18n = 'data:text/javascript,' + encodeURIComponent(execFileSync('tar', ['-xzOf', file, 'package/i18n.js'], { cwd: vendor, encoding: 'utf8' }))
+const fake = JSON.stringify({ 'eavekit-web': stub, vue: stub, 'eavekit-web/i18n.js': i18n })
+register('data:text/javascript,' + encodeURIComponent(`const fake = ${fake}; export const resolve = (name, at, next) => fake[name] ? { url: fake[name], shortCircuit: true } : next(name, at)`))
 const { createDownloads, downloadsPlugin, size } = await import('./index.js'), { LINES, lines } = await import('./lines.js')
 
 test('报名字、版本和菜单', () => {
